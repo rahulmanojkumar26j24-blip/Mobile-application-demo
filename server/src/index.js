@@ -917,17 +917,76 @@ app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) =>
     )
     .all();
   const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+  const offersCount = db.prepare('SELECT COUNT(*) AS count FROM caregiver_offers').get().count;
+  const helpOffersCount = db.prepare('SELECT COUNT(*) AS count FROM caregiver_help_offers').get().count;
+  const connectionsCount = db.prepare('SELECT COUNT(*) AS count FROM connections').get().count;
+  const messagesCount = db.prepare('SELECT COUNT(*) AS count FROM messages').get().count;
+  const reviewsCount = db.prepare('SELECT COUNT(*) AS count FROM reviews').get().count;
+  const recentNotifications = db
+    .prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 6')
+    .all();
+
+  const pendingCount = requests.filter((r) => r.status === 'pending').length;
+  const activeCount = requests.filter((r) =>
+    ['accepted', 'active', 'in_progress'].includes(r.status)
+  ).length;
+  const completedCount = requests.filter((r) => r.status === 'completed').length;
+  const cancelledCount = requests.filter((r) => r.status === 'cancelled').length;
+  const rejectedCount = requests.filter((r) => r.status === 'rejected').length;
+  const reportedCount = requests.filter((r) => r.status === 'reported').length;
+
+  const parentsCount = users.filter((u) => u.role === 'parent').length;
+  const caregiversCount = users.filter((u) => u.role === 'caregiver').length;
+  const adminsCount = users.filter((u) => u.role === 'admin').length;
+
+  const categoryCounts = {};
+  for (const r of requests) {
+    const key = r.category || 'Other';
+    categoryCounts[key] = (categoryCounts[key] || 0) + 1;
+  }
+  const categoryBreakdown = Object.entries(categoryCounts)
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
 
   return res.json({
     role: 'admin',
     user: req.user,
     stats: {
-      parents: users.filter((u) => u.role === 'parent').length,
-      caregivers: users.filter((u) => u.role === 'caregiver').length,
-      admins: users.filter((u) => u.role === 'admin').length,
-      reported: requests.filter((r) => r.status === 'reported').length,
+      totalUsers: users.length,
+      parents: parentsCount,
+      caregivers: caregiversCount,
+      admins: adminsCount,
       totalRequests: requests.length,
+      pending: pendingCount,
+      active: activeCount,
+      completed: completedCount,
+      cancelled: cancelledCount,
+      rejected: rejectedCount,
+      reported: reportedCount,
     },
+    charts: {
+      statusBreakdown: [
+        { key: 'pending', label: 'Pending', count: pendingCount, color: '#d4932a' },
+        { key: 'active', label: 'Active', count: activeCount, color: '#5b8a6b' },
+        { key: 'completed', label: 'Completed', count: completedCount, color: '#6b7680' },
+        { key: 'cancelled', label: 'Cancelled / Rejected', count: cancelledCount + rejectedCount, color: '#b85c5c' },
+        { key: 'reported', label: 'Reported', count: reportedCount, color: '#8a3e3e' },
+      ],
+      roleBreakdown: [
+        { key: 'parent', label: 'Parents', count: parentsCount, color: '#5b8a6b' },
+        { key: 'caregiver', label: 'Caregivers', count: caregiversCount, color: '#d97a3e' },
+        { key: 'admin', label: 'Admins', count: adminsCount, color: '#6b7680' },
+      ],
+      activitySummary: [
+        { key: 'requests', label: 'Requests', count: requests.length, color: '#d4932a' },
+        { key: 'offers', label: 'Care offers', count: offersCount + helpOffersCount, color: '#5b8a6b' },
+        { key: 'connections', label: 'Connections', count: connectionsCount, color: '#d97a3e' },
+        { key: 'messages', label: 'Messages', count: messagesCount, color: '#6b7680' },
+        { key: 'reviews', label: 'Reviews', count: reviewsCount, color: '#3f6b4e' },
+      ],
+      categoryBreakdown,
+    },
+    recentNotifications,
     members: users,
     reportedRequests: requests.filter((r) => r.status === 'reported'),
   });

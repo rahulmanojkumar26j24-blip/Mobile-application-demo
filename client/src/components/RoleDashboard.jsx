@@ -366,24 +366,137 @@ export function RoleDashboard({
         </>
       ) : user.role === 'admin' ? (
         <>
-          <div className="dash-stats">
+          {/* Live 8-card overview */}
+          <div className="dash-stats admin-stats-grid">
             <div className="dash-stat-card">
+              <strong>{data.stats.totalUsers}</strong>
+              <span>Total users</span>
+            </div>
+            <div className="dash-stat-card stat-active">
               <strong>{data.stats.parents}</strong>
               <span>Parents</span>
             </div>
-            <div className="dash-stat-card">
+            <div className="dash-stat-card stat-pending">
               <strong>{data.stats.caregivers}</strong>
               <span>Caregivers</span>
             </div>
             <div className="dash-stat-card">
-              <strong>{data.stats.admins}</strong>
-              <span>Admins</span>
+              <strong>{data.stats.totalRequests}</strong>
+              <span>Total requests</span>
+            </div>
+            <div className="dash-stat-card stat-pending">
+              <strong>{data.stats.pending}</strong>
+              <span>Pending items</span>
+            </div>
+            <div className="dash-stat-card stat-active">
+              <strong>{data.stats.active}</strong>
+              <span>Active exchanges</span>
+            </div>
+            <div className="dash-stat-card stat-completed">
+              <strong>{data.stats.completed}</strong>
+              <span>Completed</span>
             </div>
             <div className="dash-stat-card alert">
               <strong>{data.stats.reported}</strong>
-              <span>Reported posts</span>
+              <span>Reports</span>
             </div>
           </div>
+
+          {/* Simple Activity Charts */}
+          {data.charts && (
+            <div className="admin-charts-grid">
+              <div className="chart-card">
+                <div className="chart-card__head">
+                  <h3>Exchange status breakdown</h3>
+                  <span className="category-tag">{data.stats.totalRequests} total</span>
+                </div>
+                <div className="bar-chart">
+                  {(() => {
+                    const maxVal = Math.max(
+                      1,
+                      ...data.charts.statusBreakdown.map((item) => item.count)
+                    );
+                    return data.charts.statusBreakdown.map((item) => (
+                      <div key={item.key} className="bar-row">
+                        <span className="bar-label">{item.label}</span>
+                        <div className="bar-track" aria-hidden="true">
+                          <div
+                            className="bar-fill"
+                            style={{
+                              width: `${(item.count / maxVal) * 100}%`,
+                              background: item.color,
+                            }}
+                          />
+                        </div>
+                        <strong className="bar-value">{item.count}</strong>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </div>
+
+              <div className="chart-card">
+                <div className="chart-card__head">
+                  <h3>Platform activity</h3>
+                  <span className="category-tag">Live counts</span>
+                </div>
+                <div className="vbar-chart">
+                  {(() => {
+                    const maxVal = Math.max(
+                      1,
+                      ...data.charts.activitySummary.map((item) => item.count)
+                    );
+                    return data.charts.activitySummary.map((item) => (
+                      <div key={item.key} className="vbar-col">
+                        <span className="vbar-val">{item.count}</span>
+                        <div className="vbar-track" aria-hidden="true">
+                          <div
+                            className="vbar-fill"
+                            style={{
+                              height: `${Math.max(8, (item.count / maxVal) * 100)}%`,
+                              background: item.color,
+                            }}
+                          />
+                        </div>
+                        <span className="vbar-label">{item.label}</span>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </div>
+
+              <div className="chart-card admin-charts-span">
+                <div className="chart-card__head">
+                  <h3>Community role mix</h3>
+                  <span className="category-tag">{data.stats.totalUsers} accounts</span>
+                </div>
+                <div className="seg-bar" aria-label="Role distribution">
+                  {data.charts.roleBreakdown.map((role) => {
+                    const pct = data.stats.totalUsers
+                      ? (role.count / data.stats.totalUsers) * 100
+                      : 0;
+                    if (pct <= 0) return null;
+                    return (
+                      <div
+                        key={role.key}
+                        className="seg-bar__slice"
+                        style={{ width: `${pct}%`, background: role.color }}
+                        title={`${role.label}: ${role.count}`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="seg-legend">
+                  {data.charts.roleBreakdown.map((role) => (
+                    <span key={role.key} className="seg-legend__item">
+                      <span className="seg-dot" style={{ background: role.color }} />
+                      {role.label}: <strong>{role.count}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           <h2 className="dash-section-title">Reported items needing review</h2>
           <div className="request-grid" style={{ marginBottom: 28 }}>
