@@ -598,6 +598,91 @@ export function initDatabase() {
       );
     }
   }
+
+  // Additional realistic sample profiles (idempotent)
+  const extraSamples = [
+    [
+      'Kavya Iyer',
+      'kavya@leafcare.dev',
+      '+91 98765 44444',
+      'Sample!123',
+      'Greenwood Lane',
+      'caregiver',
+      'Gentle, patient caregiver with a love for arts, crafts, and early reading.',
+      '5 years preschool & after-school care',
+      'Arts & crafts, First aid, Early reading',
+      'Mon, Wed & Fri afternoons',
+      'verified',
+    ],
+    [
+      'Priya Menon',
+      'priya@leafcare.dev',
+      '+91 98765 55555',
+      'Sample!123',
+      'Maple Street',
+      'parent',
+      'Busy parent who enjoys trading weekend errands and school pickup support.',
+      'Parent of one (age 6)',
+      'Grocery runs, Meal prep swaps',
+      'Saturday mornings',
+      'self-reported',
+    ],
+  ];
+
+  const insertExtraUser = db.prepare(`
+    INSERT INTO users (
+      full_name, email, phone, password_hash, password_salt, neighbourhood, role,
+      bio, experience, skills, availability, verification_status
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const [name, email, phone, pass, hood, role, bio, exp, skills, avail, vStatus] of extraSamples) {
+    if (!findUser.get(email)) {
+      const { salt, hash } = hashPassword(pass);
+      insertExtraUser.run(name, email, phone, hash, salt, hood, role, bio, exp, skills, avail, vStatus);
+    }
+  }
+
+  // Mark demo caregiver verified so verification badge is visible immediately
+  db.prepare(
+    "UPDATE users SET verification_status = 'verified' WHERE LOWER(email) = 'caregiver@leafcare.dev' AND verification_status = 'self-reported'"
+  ).run();
+
+  // Seed one accepted connection + starter messages so chat & calendar work right away
+  const demoParentRow = db.prepare("SELECT id FROM users WHERE LOWER(email) = 'parent@leafcare.dev'").get();
+  const demoCgRow = db.prepare("SELECT id FROM users WHERE LOWER(email) = 'caregiver@leafcare.dev'").get();
+  if (demoParentRow && demoCgRow) {
+    const connCount = db.prepare('SELECT COUNT(*) AS count FROM connections').get().count;
+    if (connCount === 0) {
+      db.prepare(
+        "INSERT INTO connections (requester_id, recipient_id, status) VALUES (?, ?, 'accepted')"
+      ).run(demoParentRow.id, demoCgRow.id);
+    }
+
+    const msgCount = db.prepare('SELECT COUNT(*) AS count FROM messages').get().count;
+    if (msgCount === 0) {
+      db.prepare(
+        'INSERT INTO messages (sender_id, recipient_id, body, is_read) VALUES (?, ?, ?, 1)'
+      ).run(demoParentRow.id, demoCgRow.id, 'Hi Rohan! Thank you for connecting with our family.');
+      db.prepare(
+        'INSERT INTO messages (sender_id, recipient_id, body, is_read) VALUES (?, ?, ?, 0)'
+      ).run(demoCgRow.id, demoParentRow.id, 'Happy to help, Maya! Let me know if Thursday afternoon still works.');
+    }
+
+    const revCount = db.prepare('SELECT COUNT(*) AS count FROM reviews').get().count;
+    const completedReq = db.prepare("SELECT id FROM requests WHERE status = 'completed' ORDER BY id ASC LIMIT 1").get();
+    if (revCount === 0 && completedReq) {
+      db.prepare(
+        'INSERT INTO reviews (request_id, reviewer_id, reviewee_id, rating, comment) VALUES (?, ?, ?, 5, ?)'
+      ).run(
+        completedReq.id,
+        demoParentRow.id,
+        demoCgRow.id,
+        'Warm, punctual, and wonderful with our family. Highly recommend!'
+      );
+    }
+  }
 }
 
 export { resolvedDbPath, VALID_STATUSES, VALID_ROLES };
