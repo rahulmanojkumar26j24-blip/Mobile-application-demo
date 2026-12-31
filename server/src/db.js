@@ -6,7 +6,9 @@ import { DatabaseSync } from 'node:sqlite';
 const VALID_STATUSES = [
   'pending',
   'accepted',
+  'rejected',
   'active',
+  'in_progress',
   'completed',
   'cancelled',
   'reported',
@@ -307,12 +309,81 @@ export function initDatabase() {
     ['num_children', 'INTEGER NOT NULL DEFAULT 1'],
     ['age_range', "TEXT NOT NULL DEFAULT ''"],
     ['special_notes', "TEXT NOT NULL DEFAULT ''"],
+    ['accepted_at', 'TEXT'],
+    ['rejected_at', 'TEXT'],
+    ['started_at', 'TEXT'],
+    ['completed_at', 'TEXT'],
+    ['cancelled_at', 'TEXT'],
+    ['updated_at', 'TEXT'],
   ];
   for (const [colName, colDef] of extraReqColumns) {
     if (!reqColumns.includes(colName)) {
       db.exec(`ALTER TABLE requests ADD COLUMN ${colName} ${colDef};`);
     }
   }
+
+  // Upgrade requests CHECK constraint if it doesn't yet include rejected & in_progress
+  const reqTableSql = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'")
+    .get()?.sql || '';
+  if (reqTableSql && !reqTableSql.includes("'in_progress'")) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      ALTER TABLE requests RENAME TO requests_old;
+      CREATE TABLE requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id INTEGER,
+        title TEXT NOT NULL,
+        family_name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        schedule TEXT NOT NULL,
+        request_date TEXT NOT NULL DEFAULT '',
+        start_time TEXT NOT NULL DEFAULT '',
+        end_time TEXT NOT NULL DEFAULT '',
+        num_children INTEGER NOT NULL DEFAULT 1,
+        age_range TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        special_notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'accepted', 'rejected', 'active', 'in_progress', 'completed', 'cancelled', 'reported')),
+        accepted_at TEXT,
+        rejected_at TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        cancelled_at TEXT,
+        updated_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO requests (
+        id, owner_id, title, family_name, category, schedule,
+        request_date, start_time, end_time, num_children, age_range,
+        location, summary, special_notes, status,
+        accepted_at, rejected_at, started_at, completed_at, cancelled_at, updated_at, created_at
+      )
+      SELECT
+        id, owner_id, title, family_name, category, schedule,
+        request_date, start_time, end_time, num_children, age_range,
+        location, summary, special_notes, status,
+        accepted_at, rejected_at, started_at, completed_at, cancelled_at, updated_at, created_at
+      FROM requests_old;
+      DROP TABLE requests_old;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS exchange_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
 
   // Link seeded requests to demo parent if owner_id is unset
   const demoParent = db

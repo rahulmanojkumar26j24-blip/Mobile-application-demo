@@ -2439,3 +2439,89 @@ a.brand {
     align-items: start;
   }
 }
+
+/* ==========================================================================
+   Exchange Lifecycle Progress Bar, Timestamps & Extended Status Colors
+   ========================================================================== */
+.ui-card[data-status='in_progress'] .ui-card__strip {
+  background: var(--status-active);
+}
+
+.ui-card[data-status='rejected'] .ui-card__strip {
+  background: var(--status-cancelled);
+}
+
+.status-badge.in_progress {
+  background: var(--status-active-bg);
+  color: var(--status-active-text);
+}
+
+.status-badge.in_progress::before {
+  background: var(--status-active);
+}
+
+.status-badge.rejected {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-text);
+}
+
+.status-badge.rejected::before {
+  background: var(--status-cancelled);
+}
+
+.lifecycle-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--cream);
+  border: 1px solid var(--cream-border);
+}
+
+.lifecycle-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.lifecycle-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cream-border);
+  border: 2px solid var(--surface);
+}
+
+.lifecycle-step.done .lifecycle-dot {
+  background: var(--green);
+}
+
+.lifecycle-step.current .lifecycle-dot {
+  background: var(--orange);
+  transform: scale(1.18);
+}
+
+.lifecycle-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.lifecycle-step.done .lifecycle-label,
+.lifecycle-step.current .lifecycle-label {
+  color: var(--charcoal);
+  font-weight: 700;
+}
+
+.lifecycle-timestamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}

@@ -484,8 +484,10 @@ app.get('/api/dashboard/parent', requireAuth, requireRole('parent'), (req, res) 
       total: requests.length,
       pending: requests.filter((r) => r.status === 'pending').length,
       accepted: requests.filter((r) => r.status === 'accepted').length,
-      active: requests.filter((r) => r.status === 'active').length,
+      active: requests.filter((r) => r.status === 'active' || r.status === 'in_progress').length,
       completed: requests.filter((r) => r.status === 'completed').length,
+      rejected: requests.filter((r) => r.status === 'rejected').length,
+      cancelled: requests.filter((r) => r.status === 'cancelled').length,
     },
     requests,
     offers,
@@ -553,12 +555,12 @@ app.get('/api/dashboard/caregiver', requireAuth, requireRole('caregiver'), (req,
       totalOffers: offers.length,
       openRequests: requests.filter((r) => r.status === 'pending').length,
       pendingReplies: offers.filter((o) => o.status === 'new').length,
-      active: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
+      active: requests.filter((r) => ['accepted', 'active', 'in_progress'].includes(r.status)).length,
       completed: requests.filter((r) => r.status === 'completed').length,
     },
     openRequests: requests.filter((r) => r.status === 'pending'),
     exchanges: requests.filter((r) =>
-      ['accepted', 'active', 'completed'].includes(r.status)
+      ['accepted', 'active', 'in_progress', 'completed', 'rejected', 'cancelled'].includes(r.status)
     ),
     calendar,
     recentActivity,
@@ -1178,12 +1180,17 @@ app.get('/api/requests/:id', (req, res) => {
     )
     .all(id);
 
+  const events = db
+    .prepare('SELECT * FROM exchange_events WHERE request_id = ? ORDER BY id DESC')
+    .all(id);
+
   return res.json({
     ...row,
     request: row,
     parent_summary: parentSummary,
     offers_count: allOffers.length,
     offers: isOwnerOrAdmin ? allOffers : [],
+    events,
   });
 });
 
@@ -1361,10 +1368,10 @@ app.put('/api/requests/:id', requireAuth, (req, res) => {
   return res.json(updated);
 });
 
-// Update request status
+// Update request status through exchange lifecycle & record timestamp + event log
 app.patch('/api/requests/:id/status', (req, res) => {
   const id = Number(req.params.id);
-  const { status } = req.body ?? {};
+  const { status, note } = req.body ?? {};
 
   if (!VALID_STATUSES.includes(status)) {
     return res.status(400).json({
@@ -1377,9 +1384,51 @@ app.patch('/api/requests/:id/status', (req, res) => {
     return res.status(404).json({ error: 'Request not found' });
   }
 
-  db.prepare('UPDATE requests SET status = ? WHERE id = ?').run(status, id);
+  const nowIso = new Date().toISOString();
+  const timestampUpdates = {
+    accepted: 'accepted_at = ?',
+    rejected: 'rejected_at = ?',
+    in_progress: 'started_at = ?',
+    active: 'started_at = ?',
+    completed: 'completed_at = ?',
+    cancelled: 'cancelled_at = ?',
+  };
+
+  const extraSql = timestampUpdates[status] ? `, ${timestampUpdates[status]}` : '';
+  const sqlParams = timestampUpdates[status]
+    ? [status, nowIso, nowIso, id]
+    : [status, nowIso, id];
+
+  db.prepare(
+    `UPDATE requests SET status = ?, updated_at = ?${extraSql} WHERE id = ?`
+  ).run(...sqlParams);
+
+  const actor = getOptionalUser(req);
+  const actorName = actor?.full_name || 'LeafCare Member';
+  const actorRole = actor?.role || 'member';
+  const cleanNote = String(note ?? '').trim();
+
+  db.prepare(
+    `INSERT INTO exchange_events (request_id, from_status, to_status, actor_name, actor_role, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, existing.status, status, actorName, actorRole, cleanNote, nowIso);
+
+  const friendlyStatus = status.replace('_', ' ');
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, ?, 0)`
+  ).run(
+    `Exchange moved to ${friendlyStatus}`,
+    `${existing.title} · updated by ${actorName}`,
+    status === 'in_progress' ? 'active' : status === 'rejected' ? 'cancelled' : status
+  );
+
   const updated = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
-  return res.json(updated);
+  const events = db
+    .prepare('SELECT * FROM exchange_events WHERE request_id = ? ORDER BY id DESC')
+    .all(id);
+
+  return res.json({ ...updated, events });
 });
 
 // Delete request (owner or admin when signed in)

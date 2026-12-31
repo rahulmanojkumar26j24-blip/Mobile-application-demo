@@ -13,11 +13,33 @@ import {
 const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending' },
   { value: 'accepted', label: 'Accepted' },
-  { value: 'active', label: 'Active' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'in_progress', label: 'In progress' },
   { value: 'completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'reported', label: 'Reported' },
 ];
+
+const LIFECYCLE_STEPS = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'accepted', label: 'Accepted' },
+  { key: 'in_progress', label: 'In progress' },
+  { key: 'completed', label: 'Completed' },
+];
+
+function formatTimestamp(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
 
 export function RequestDetailsPage({
   requestId,
@@ -35,6 +57,7 @@ export function RequestDetailsPage({
   const [request, setRequest] = useState(null);
   const [parentSummary, setParentSummary] = useState(null);
   const [offers, setOffers] = useState([]);
+  const [events, setEvents] = useState([]);
   const [offersCount, setOffersCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,6 +88,7 @@ export function RequestDetailsPage({
       setRequest(data.request || data);
       setParentSummary(data.parent_summary || null);
       setOffers(data.offers || []);
+      setEvents(data.events || []);
       setOffersCount(data.offers_count ?? 0);
     } catch (err) {
       setError(err.message);
@@ -85,16 +109,19 @@ export function RequestDetailsPage({
   async function handleStatusChange(newStatus) {
     try {
       setUpdatingStatus(true);
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch(`${apiBase}/requests/${request.id}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ status: newStatus }),
       });
       const updated = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(updated.error || 'Could not update status.');
       setRequest(updated);
+      if (Array.isArray(updated.events)) setEvents(updated.events);
       onStatusUpdated?.(updated);
-      onNotify?.(`Status updated to ${newStatus}.`);
+      onNotify?.(`Exchange moved to ${newStatus.replace('_', ' ')}.`);
     } catch (err) {
       onNotify?.(err.message, 'error');
     } finally {
@@ -268,7 +295,62 @@ export function RequestDetailsPage({
                   <p>{request.special_notes}</p>
                 </div>
               )}
+
+              {/* Exchange Lifecycle Progress Strip */}
+              <div className="lifecycle-bar" aria-label="Exchange stage progress">
+                {LIFECYCLE_STEPS.map((step, idx) => {
+                  const stageOrder = ['pending', 'accepted', 'in_progress', 'completed'];
+                  const normalized = request.status === 'active' ? 'in_progress' : request.status;
+                  const currentIdx = stageOrder.indexOf(normalized);
+                  const isDone = currentIdx >= idx && currentIdx !== -1;
+                  const isCurrent = normalized === step.key;
+                  return (
+                    <div
+                      key={step.key}
+                      className={`lifecycle-step ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}`}
+                    >
+                      <span className="lifecycle-dot" />
+                      <span className="lifecycle-label">{step.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(request.accepted_at || request.rejected_at || request.started_at || request.completed_at || request.cancelled_at) && (
+                <div className="lifecycle-timestamps">
+                  {request.accepted_at && <span>Accepted: {formatTimestamp(request.accepted_at)}</span>}
+                  {request.rejected_at && <span>Rejected: {formatTimestamp(request.rejected_at)}</span>}
+                  {request.started_at && <span>In progress: {formatTimestamp(request.started_at)}</span>}
+                  {request.completed_at && <span>Completed: {formatTimestamp(request.completed_at)}</span>}
+                  {request.cancelled_at && <span>Cancelled: {formatTimestamp(request.cancelled_at)}</span>}
+                </div>
+              )}
             </Card>
+
+            {events.length > 0 && (
+              <div className="side-panel" style={{ marginTop: 18 }}>
+                <h3>Exchange history</h3>
+                <div className="update-list">
+                  {events.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className={`update-item ${ev.to_status === 'in_progress' ? 'active' : ev.to_status === 'rejected' ? 'cancelled' : ev.to_status}`}
+                    >
+                      <div className="notif-title-row">
+                        <strong>
+                          {(ev.from_status || 'new').replace('_', ' ')} → {ev.to_status.replace('_', ' ')}
+                        </strong>
+                        <span className="category-tag">{formatTimestamp(ev.created_at)}</span>
+                      </div>
+                      <span>
+                        Updated by {ev.actor_name} ({ev.actor_role})
+                        {ev.note ? ` · ${ev.note}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <aside className="safety-notice" style={{ marginTop: 18, marginBottom: 0 }}>
               <div>
@@ -415,16 +497,36 @@ export function RequestDetailsPage({
                     Edit request
                   </Button>
                   {request.status === 'pending' && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        fullWidth
+                        isLoading={updatingStatus}
+                        onClick={() => handleStatusChange('accepted')}
+                      >
+                        Accept exchange
+                      </Button>
+                      <Button
+                        variant="danger"
+                        fullWidth
+                        isLoading={updatingStatus}
+                        onClick={() => handleStatusChange('rejected')}
+                      >
+                        Reject exchange
+                      </Button>
+                    </>
+                  )}
+                  {request.status === 'accepted' && (
                     <Button
                       variant="secondary"
                       fullWidth
                       isLoading={updatingStatus}
-                      onClick={() => handleStatusChange('active')}
+                      onClick={() => handleStatusChange('in_progress')}
                     >
-                      Mark as active
+                      Start exchange (in progress)
                     </Button>
                   )}
-                  {(request.status === 'accepted' || request.status === 'active') && (
+                  {(request.status === 'active' || request.status === 'in_progress') && (
                     <Button
                       variant="secondary"
                       fullWidth
@@ -432,6 +534,16 @@ export function RequestDetailsPage({
                       onClick={() => handleStatusChange('completed')}
                     >
                       Mark as completed
+                    </Button>
+                  )}
+                  {['pending', 'accepted', 'active', 'in_progress'].includes(request.status) && (
+                    <Button
+                      variant="danger"
+                      fullWidth
+                      isLoading={updatingStatus}
+                      onClick={() => handleStatusChange('cancelled')}
+                    >
+                      Cancel exchange
                     </Button>
                   )}
                   <SelectField

@@ -58,10 +58,12 @@ export function RoleDashboard({
     }
   }
 
-  async function loadDashboard() {
+  async function loadDashboard({ silent = false } = {}) {
     try {
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       const res = await fetch(`${apiBase}/dashboard/${user.role}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -71,9 +73,9 @@ export function RoleDashboard({
       }
       setData(payload);
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -102,6 +104,11 @@ export function RoleDashboard({
 
   useEffect(() => {
     loadDashboard();
+    // Keep parent and caregiver dashboards automatically in sync
+    const intervalId = window.setInterval(() => {
+      loadDashboard({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
   }, [user.role, token]);
 
   const roleLabels = {
