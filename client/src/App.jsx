@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal.jsx';
+import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
 import { RoleDashboard } from './components/RoleDashboard.jsx';
 import {
@@ -196,6 +197,7 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [sessionToken, setSessionToken] = useState(
     () => localStorage.getItem('leafcare_token') || sessionStorage.getItem('leafcare_token') || ''
   );
@@ -447,7 +449,13 @@ export default function App() {
                 >
                   {view === 'dashboard' ? 'Home' : 'Dashboard'}
                 </Button>
-                <div className="user-pill" title={`${currentUser.role} · ${currentUser.neighbourhood}`}>
+                <button
+                  type="button"
+                  className="user-pill"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setProfileOpen(true)}
+                  title="View and edit your profile"
+                >
                   <span className="user-pill__dot">
                     {currentUser.photo_data ? (
                       <img src={currentUser.photo_data} alt={currentUser.full_name} />
@@ -456,7 +464,7 @@ export default function App() {
                     )}
                   </span>
                   <span className="db-pill-label">{currentUser.full_name.split(' ')[0]}</span>
-                </div>
+                </button>
                 <Button variant="ghost" size="sm" onClick={handleLogout}>
                   Log out
                 </Button>
@@ -549,6 +557,7 @@ export default function App() {
           apiBase={API_BASE}
           onLogout={handleLogout}
           onBackHome={() => setView('landing')}
+          onEditProfile={() => setProfileOpen(true)}
           onCreateRequest={() => {
             setFieldErrors({});
             setCreateOpen(true);
@@ -989,6 +998,18 @@ export default function App() {
         apiBase={API_BASE}
         onClose={() => setAuthOpen(false)}
         onAuthenticated={handleAuthenticated}
+      />
+
+      <ProfileModal
+        open={profileOpen}
+        user={currentUser}
+        token={sessionToken}
+        apiBase={API_BASE}
+        onClose={() => setProfileOpen(false)}
+        onUpdated={(updatedUser) => {
+          setCurrentUser(updatedUser);
+          showToast('Your profile has been saved.');
+        }}
       />
 
       <Toast

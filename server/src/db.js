@@ -80,6 +80,20 @@ function ensureUsersSupportsAdminRole() {
       PRAGMA foreign_keys = ON;
     `);
   }
+
+  // Safely add extended profile columns if missing on existing databases
+  const columns = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  const extraColumns = [
+    ['bio', "TEXT NOT NULL DEFAULT ''"],
+    ['experience', "TEXT NOT NULL DEFAULT ''"],
+    ['skills', "TEXT NOT NULL DEFAULT ''"],
+    ['availability', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, colDef] of extraColumns) {
+    if (!columns.includes(colName)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${colName} ${colDef};`);
+    }
+  }
 }
 
 export function initDatabase() {

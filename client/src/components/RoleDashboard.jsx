@@ -7,6 +7,7 @@ export function RoleDashboard({
   apiBase,
   onLogout,
   onBackHome,
+  onEditProfile,
   onCreateRequest,
   onSelectRequest,
 }) {
@@ -149,6 +150,9 @@ export function RoleDashboard({
               + Share availability
             </Button>
           )}
+          <Button variant="secondary" size="sm" onClick={onEditProfile}>
+            Edit profile
+          </Button>
           <Button variant="secondary" size="sm" onClick={onBackHome}>
             Public site
           </Button>

@@ -39,6 +39,10 @@ function getSafeUser(row) {
     neighbourhood: row.neighbourhood,
     role: row.role,
     photo_data: row.photo_data || null,
+    bio: row.bio || '',
+    experience: row.experience || '',
+    skills: row.skills || '',
+    availability: row.availability || '',
     created_at: row.created_at,
   };
 }
@@ -265,6 +269,126 @@ app.post('/api/auth/login', (req, res) => {
 // Restore current session
 app.get('/api/auth/me', requireAuth, (req, res) => {
   return res.json({ user: req.user });
+});
+
+// Get authenticated user's profile
+app.get('/api/profile', requireAuth, (req, res) => {
+  return res.json({ user: req.user });
+});
+
+// Update authenticated user's profile immediately in SQLite
+app.put('/api/profile', requireAuth, (req, res) => {
+  const {
+    full_name,
+    email,
+    phone,
+    neighbourhood,
+    photo_data,
+    bio,
+    experience,
+    skills,
+    availability,
+    current_password,
+    new_password,
+  } = req.body ?? {};
+
+  const currentRow = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!currentRow) {
+    return res.status(404).json({ error: 'Account not found.' });
+  }
+
+  const errors = {};
+  const cleanName = String(full_name ?? currentRow.full_name).trim();
+  const cleanEmail = String(email ?? currentRow.email).trim().toLowerCase();
+  const cleanPhone = String(phone ?? currentRow.phone).trim();
+  const cleanNeighbourhood = String(neighbourhood ?? currentRow.neighbourhood).trim();
+  const cleanBio = String(bio ?? currentRow.bio ?? '').trim();
+  const cleanExperience = String(experience ?? currentRow.experience ?? '').trim();
+  const cleanSkills = String(skills ?? currentRow.skills ?? '').trim();
+  const cleanAvailability = String(availability ?? currentRow.availability ?? '').trim();
+
+  if (cleanName.length < 2) errors.full_name = 'Please enter your full name.';
+  if (!EMAIL_REGEX.test(cleanEmail)) errors.email = 'Please enter a valid email address.';
+  if (!PHONE_REGEX.test(cleanPhone)) errors.phone = 'Please enter a valid phone number.';
+  if (cleanNeighbourhood.length < 2) errors.neighbourhood = 'Please enter your neighbourhood.';
+
+  if (cleanEmail !== currentRow.email.toLowerCase()) {
+    const duplicate = db
+      .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?')
+      .get(cleanEmail, req.user.id);
+    if (duplicate) {
+      errors.email = 'Another account is already using this email.';
+    }
+  }
+
+  let cleanPhoto = currentRow.photo_data || null;
+  if (photo_data !== undefined) {
+    if (photo_data === null || photo_data === '') {
+      cleanPhoto = null;
+    } else {
+      const photoStr = String(photo_data);
+      if (!photoStr.startsWith('data:image/')) {
+        errors.photo_data = 'Profile photo must be a valid image file.';
+      } else if (photoStr.length > 3 * 1024 * 1024) {
+        errors.photo_data = 'Photo must be under 2 MB.';
+      } else {
+        cleanPhoto = photoStr;
+      }
+    }
+  }
+
+  let nextHash = currentRow.password_hash;
+  let nextSalt = currentRow.password_salt;
+  const rawNewPass = String(new_password ?? '');
+  const rawCurPass = String(current_password ?? '');
+
+  if (rawNewPass.length > 0) {
+    if (!rawCurPass) {
+      errors.current_password = 'Enter your current password to set a new one.';
+    } else if (!verifyPassword(rawCurPass, currentRow.password_salt, currentRow.password_hash)) {
+      errors.current_password = 'Current password is incorrect.';
+    } else if (rawNewPass.length < 8) {
+      errors.new_password = 'New password must be at least 8 characters long.';
+    } else {
+      const updatedCreds = hashPassword(rawNewPass);
+      nextHash = updatedCreds.hash;
+      nextSalt = updatedCreds.salt;
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return res.status(400).json({
+      error: 'Please check the highlighted fields.',
+      fieldErrors: errors,
+    });
+  }
+
+  db.prepare(
+    `UPDATE users
+     SET full_name = ?, email = ?, phone = ?, neighbourhood = ?, photo_data = ?,
+         bio = ?, experience = ?, skills = ?, availability = ?,
+         password_hash = ?, password_salt = ?
+     WHERE id = ?`
+  ).run(
+    cleanName,
+    cleanEmail,
+    cleanPhone,
+    cleanNeighbourhood,
+    cleanPhoto,
+    cleanBio,
+    cleanExperience,
+    cleanSkills,
+    cleanAvailability,
+    nextHash,
+    nextSalt,
+    req.user.id
+  );
+
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  return res.json({
+    message: 'Profile updated successfully.',
+    user: getSafeUser(updated),
+  });
 });
 
 // Log out (invalidate session)
