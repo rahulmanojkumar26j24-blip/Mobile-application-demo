@@ -1090,6 +1090,14 @@ app.post('/api/messages/:otherUserId', requireAuth, (req, res) => {
     .prepare('SELECT id, sender_id, recipient_id, body, is_read, created_at FROM messages WHERE id = ?')
     .get(Number(info.lastInsertRowid));
 
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read, category)
+     VALUES (?, ?, 'active', 0, 'message')`
+  ).run(
+    'New private message',
+    `${req.user.full_name}: ${body.slice(0, 60)}${body.length > 60 ? '…' : ''}`
+  );
+
   return res.status(201).json(created);
 });
 
@@ -1605,10 +1613,41 @@ app.delete('/api/requests/:id', (req, res) => {
   return res.status(204).send();
 });
 
-// Notifications endpoints
-app.get('/api/notifications', (_req, res) => {
-  const rows = db.prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 12').all();
+// Notifications endpoints (history, category filter, mark single/all as read)
+function inferNotifCategory(row) {
+  if (row.category && row.category !== 'general') return row.category;
+  const t = String(row.title || '').toLowerCase();
+  if (t.includes('connection')) return 'connection';
+  if (t.includes('message')) return 'message';
+  if (t.includes('completed')) return 'completed';
+  if (t.includes('offer') || t.includes('reply') || t.includes('responded')) return 'offer';
+  if (t.includes('moved to') || t.includes('status') || t.includes('accepted') || t.includes('declined')) return 'status';
+  if (t.includes('request')) return 'request';
+  return 'general';
+}
+
+app.get('/api/notifications', (req, res) => {
+  const categoryFilter = String(req.query.category ?? 'all').trim().toLowerCase();
+  const rows = db
+    .prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 30')
+    .all()
+    .map((r) => ({ ...r, category: inferNotifCategory(r) }));
+
+  if (categoryFilter && categoryFilter !== 'all') {
+    return res.json(rows.filter((r) => r.category === categoryFilter));
+  }
   return res.json(rows);
+});
+
+app.patch('/api/notifications/:id/read', (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id FROM notifications WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Notification not found.' });
+  }
+  db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(id);
+  const updated = db.prepare('SELECT * FROM notifications WHERE id = ?').get(id);
+  return res.json({ ...updated, category: inferNotifCategory(updated) });
 });
 
 app.post('/api/notifications/read', (_req, res) => {

@@ -200,6 +200,7 @@ export default function App() {
   const [health, setHealth] = useState({ database: 'checking' });
   const [activeFilter, setActiveFilter] = useState('all');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [notifCategory, setNotifCategory] = useState('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -346,13 +347,38 @@ export default function App() {
   async function handleToggleNotifs() {
     const next = !showNotifs;
     setShowNotifs(next);
-    if (next && unreadCount > 0) {
+    if (next) {
       try {
-        await fetch(`${API_BASE}/notifications/read`, { method: 'POST' });
-        setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+        const res = await fetch(`${API_BASE}/notifications`);
+        if (res.ok) setNotifications(await res.json());
       } catch {
-        // Leave unread state unchanged if offline
+        // Keep current list
       }
+    }
+  }
+
+  async function handleMarkNotifRead(id) {
+    try {
+      const res = await fetch(`${API_BASE}/notifications/${id}/read`, {
+        method: 'PATCH',
+      });
+      if (!res.ok) return;
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n))
+      );
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function handleMarkAllNotifsRead() {
+    try {
+      const res = await fetch(`${API_BASE}/notifications/read`, { method: 'POST' });
+      if (!res.ok) return;
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      showToast('All notifications marked as read.');
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -561,10 +587,14 @@ export default function App() {
               type="button"
               className="bell-btn"
               onClick={handleToggleNotifs}
-              aria-label="Notifications"
+              aria-label={`Notifications, ${unreadCount} unread`}
             >
               <BellIcon />
-              {unreadCount > 0 && <span className="bell-badge" />}
+              {unreadCount > 0 && (
+                <span className="bell-count" aria-hidden="true">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -578,18 +608,87 @@ export default function App() {
             </button>
 
             {showNotifs && (
-              <div className="notif-panel" role="region" aria-label="Notifications">
-                <h3>Notifications</h3>
-                {notifications.length === 0 ? (
-                  <p className="brand-sub">No recent updates.</p>
-                ) : (
-                  notifications.slice(0, 4).map((n) => (
-                    <div key={n.id} className={`notif-item ${n.status}`}>
-                      <strong>{n.title}</strong>
-                      <span>{n.message}</span>
-                    </div>
-                  ))
-                )}
+              <div className="notif-panel notif-panel--wide" role="region" aria-label="Notifications">
+                <div className="notif-panel__head">
+                  <h3>Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}</h3>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={handleMarkAllNotifsRead}
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+
+                <div className="notif-cat-row" role="tablist" aria-label="Filter notifications">
+                  {[
+                    { key: 'all', label: 'All' },
+                    { key: 'connection', label: 'Connections' },
+                    { key: 'request', label: 'Requests' },
+                    { key: 'offer', label: 'Offers' },
+                    { key: 'status', label: 'Status' },
+                    { key: 'message', label: 'Messages' },
+                    { key: 'completed', label: 'Completed' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={notifCategory === cat.key}
+                      className={`notif-cat-chip ${notifCategory === cat.key ? 'active' : ''}`}
+                      onClick={() => setNotifCategory(cat.key)}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="notif-scroll">
+                  {(() => {
+                    const filtered =
+                      notifCategory === 'all'
+                        ? notifications
+                        : notifications.filter((n) => n.category === notifCategory);
+                    if (filtered.length === 0) {
+                      return <p className="brand-sub">No updates in this category yet.</p>;
+                    }
+                    return filtered.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`notif-item ${n.status} ${n.is_read ? 'read' : 'unread'}`}
+                      >
+                        <div className="notif-title-row">
+                          <strong>{n.title}</strong>
+                          {!n.is_read && (
+                            <button
+                              type="button"
+                              className="notif-mark-btn"
+                              onClick={() => handleMarkNotifRead(n.id)}
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                        <span>{n.message}</span>
+                        <div className="notif-meta">
+                          <span className="notif-cat-tag">{n.category || 'update'}</span>
+                          {n.created_at && (
+                            <span>
+                              {new Date(n.created_at).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
               </div>
             )}
           </div>

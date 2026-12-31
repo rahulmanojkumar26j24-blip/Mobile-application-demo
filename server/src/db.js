@@ -403,6 +403,27 @@ export function initDatabase() {
     db.prepare('UPDATE requests SET owner_id = ? WHERE owner_id IS NULL').run(demoParent.id);
   }
 
+  const notifColumns = db.prepare('PRAGMA table_info(notifications)').all().map((c) => c.name);
+  if (!notifColumns.includes('category')) {
+    db.exec("ALTER TABLE notifications ADD COLUMN category TEXT NOT NULL DEFAULT 'general';");
+  }
+
+  // Classify existing notifications by title if still general
+  db.exec(`
+    UPDATE notifications SET category = 'connection'
+      WHERE category = 'general' AND LOWER(title) LIKE '%connection%';
+    UPDATE notifications SET category = 'offer'
+      WHERE category = 'general' AND (LOWER(title) LIKE '%offer%' OR LOWER(title) LIKE '%reply%');
+    UPDATE notifications SET category = 'message'
+      WHERE category = 'general' AND LOWER(title) LIKE '%message%';
+    UPDATE notifications SET category = 'completed'
+      WHERE category = 'general' AND LOWER(title) LIKE '%completed%';
+    UPDATE notifications SET category = 'status'
+      WHERE category = 'general' AND (LOWER(title) LIKE '%moved to%' OR LOWER(title) LIKE '%accepted%' OR LOWER(title) LIKE '%declined%');
+    UPDATE notifications SET category = 'request'
+      WHERE category = 'general' AND LOWER(title) LIKE '%request%';
+  `);
+
   const notifCount = db.prepare('SELECT COUNT(*) AS count FROM notifications').get();
   if (notifCount.count === 0) {
     const insertNotif = db.prepare(`
