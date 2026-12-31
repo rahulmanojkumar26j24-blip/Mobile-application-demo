@@ -2353,3 +2353,89 @@ a.brand {
     grid-template-columns: 1.8fr 1fr 0.95fr 0.95fr;
   }
 }
+
+/* ==========================================================================
+   Full Request Details Page
+   ========================================================================== */
+.req-page {
+  min-height: 70vh;
+}
+
+.req-page__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.req-page__layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+.req-page__title {
+  font-size: clamp(1.5rem, 3vw, 2.05rem);
+  font-weight: 800;
+  color: var(--charcoal);
+  margin: 8px 0 8px;
+}
+
+.req-page__desc {
+  margin: 0 0 16px;
+  font-size: 0.98rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.req-page__grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.req-page__offers {
+  margin-top: 26px;
+}
+
+.req-page__side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.req-parent-name {
+  display: block;
+  font-family: 'Nunito', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--charcoal);
+}
+
+.req-action-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.req-confirm-del {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--status-cancelled-bg);
+  border: 1px solid rgba(184, 92, 92, 0.28);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--status-cancelled-text);
+}
+
+@media (min-width: 640px) {
+  .req-page__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .req-page__layout {
+    grid-template-columns: minmax(0, 1.75fr) minmax(290px, 1fr);
+    align-items: start;
+  }
+}

@@ -4,6 +4,7 @@ import { CommunityDirectory } from './components/CommunityDirectory.jsx';
 import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
+import { RequestDetailsPage } from './components/RequestDetailsPage.jsx';
 import { RequestFormModal } from './components/RequestFormModal.jsx';
 import { RoleDashboard } from './components/RoleDashboard.jsx';
 import {
@@ -208,7 +209,9 @@ export default function App() {
     () => localStorage.getItem('leafcare_token') || sessionStorage.getItem('leafcare_token') || ''
   );
   const [currentUser, setCurrentUser] = useState(null);
-  const [view, setView] = useState('landing'); // 'landing' | 'dashboard'
+  const [view, setView] = useState('landing'); // 'landing' | 'dashboard' | 'request-details'
+  const [activeRequestId, setActiveRequestId] = useState(null);
+  const [previousView, setPreviousView] = useState('landing');
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -413,6 +416,13 @@ export default function App() {
     }
   }
 
+  function openRequestPage(req) {
+    if (!req?.id) return;
+    if (view !== 'request-details') setPreviousView(view);
+    setActiveRequestId(req.id);
+    setView('request-details');
+  }
+
   function scrollToSection(href) {
     setMobileMenuOpen(false);
     const target = document.querySelector(href);
@@ -568,7 +578,32 @@ export default function App() {
         )}
       </header>
 
-      {view === 'dashboard' && currentUser && sessionToken ? (
+      {view === 'request-details' && activeRequestId ? (
+        <RequestDetailsPage
+          requestId={activeRequestId}
+          apiBase={API_BASE}
+          currentUser={currentUser}
+          token={sessionToken}
+          refreshKey={oppRefreshKey}
+          onBack={() => setView(previousView || 'landing')}
+          onEdit={(req) => {
+            setEditingRequest(req);
+            setCreateOpen(true);
+          }}
+          onDeleted={() => {
+            setOppRefreshKey((k) => k + 1);
+            loadAll(activeFilter);
+            setActiveRequestId(null);
+            setView(previousView || 'landing');
+          }}
+          onStatusUpdated={() => {
+            setOppRefreshKey((k) => k + 1);
+            loadAll(activeFilter);
+          }}
+          onOpenAuth={() => setAuthOpen(true)}
+          onNotify={showToast}
+        />
+      ) : view === 'dashboard' && currentUser && sessionToken ? (
         <RoleDashboard
           user={currentUser}
           token={sessionToken}
@@ -578,9 +613,10 @@ export default function App() {
           onEditProfile={() => setProfileOpen(true)}
           onCreateRequest={() => {
             setFieldErrors({});
+            setEditingRequest(null);
             setCreateOpen(true);
           }}
-          onSelectRequest={(req) => setSelectedRequest(req)}
+          onSelectRequest={openRequestPage}
         />
       ) : (
         <main className="container">
@@ -695,7 +731,7 @@ export default function App() {
             setEditingRequest(null);
             setCreateOpen(true);
           }}
-          onSelectRequest={(req) => setSelectedRequest(req)}
+          onSelectRequest={openRequestPage}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
         />

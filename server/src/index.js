@@ -967,14 +967,60 @@ app.get('/api/requests', (req, res) => {
   return res.json(rows);
 });
 
-// Get single request
+// Get single request with privacy-safe parent summary and role-scoped offers
 app.get('/api/requests/:id', (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
   if (!row) {
     return res.status(404).json({ error: 'Request not found' });
   }
-  return res.json(row);
+
+  let parentSummary = {
+    id: row.owner_id || null,
+    full_name: row.family_name,
+    neighbourhood: row.location,
+    role: 'parent',
+    photo_data: null,
+    bio: '',
+    experience: '',
+    skills: '',
+    verification_status: 'self-reported',
+  };
+
+  if (row.owner_id) {
+    const owner = db
+      .prepare(
+        'SELECT id, full_name, neighbourhood, role, photo_data, bio, experience, skills FROM users WHERE id = ?'
+      )
+      .get(row.owner_id);
+    if (owner) {
+      parentSummary = {
+        ...owner,
+        verification_status: 'self-reported',
+      };
+    }
+  }
+
+  const optionalUser = getOptionalUser(req);
+  const isOwnerOrAdmin =
+    optionalUser &&
+    (optionalUser.id === row.owner_id || optionalUser.role === 'admin');
+
+  const allOffers = db
+    .prepare(
+      `SELECT * FROM caregiver_offers
+       WHERE request_id = ?
+       ORDER BY CASE WHEN status = 'new' THEN 0 ELSE 1 END, id DESC`
+    )
+    .all(id);
+
+  return res.json({
+    ...row,
+    request: row,
+    parent_summary: parentSummary,
+    offers_count: allOffers.length,
+    offers: isOwnerOrAdmin ? allOffers : [],
+  });
 });
 
 // Helper to read optional auth user without requiring login
