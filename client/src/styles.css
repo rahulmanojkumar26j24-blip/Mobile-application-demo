@@ -2823,3 +2823,143 @@ a.brand {
     width: 390px;
   }
 }
+
+/* ==========================================================================
+   Weekly & Monthly Availability Calendar
+   ========================================================================== */
+.cal-card {
+  background: var(--surface);
+  border: 1px solid var(--cream-border);
+  border-radius: 20px;
+  padding: 16px;
+}
+
+.cal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cal-period {
+  font-family: 'Nunito', sans-serif;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--charcoal);
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-cell {
+  min-height: 76px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.cal-grid.weekly .cal-cell {
+  min-height: 132px;
+}
+
+.cal-cell.outside {
+  opacity: 0.45;
+}
+
+.cal-cell.editable {
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.cal-cell.editable:hover {
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+
+.cal-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-date-num {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--charcoal);
+}
+
+.cal-add-hint {
+  font-size: 0.65rem;
+  color: var(--green-dark);
+  font-weight: 700;
+}
+
+.cal-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cal-slot-pill {
+  width: 100%;
+  text-align: left;
+  border: 1px solid rgba(91, 138, 107, 0.35);
+  background: var(--green-soft);
+  color: var(--green-dark);
+  border-radius: 8px;
+  padding: 4px 6px;
+  cursor: pointer;
+  font-size: 0.66rem;
+  line-height: 1.25;
+}
+
+.cal-slot-pill strong {
+  display: block;
+  font-size: 0.68rem;
+}
+
+.cal-slot-pill span {
+  display: block;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 639px) {
+  .cal-card {
+    overflow-x: auto;
+  }
+
+  .cal-weekdays,
+  .cal-grid {
+    min-width: 560px;
+  }
+}

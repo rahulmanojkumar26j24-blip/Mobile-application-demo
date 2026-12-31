@@ -467,6 +467,31 @@ export function initDatabase() {
     }
   }
 
+  const availCols = db.prepare('PRAGMA table_info(caregiver_availability)').all().map((c) => c.name);
+  const extraAvailCols = [
+    ['slot_date', "TEXT NOT NULL DEFAULT ''"],
+    ['start_time', "TEXT NOT NULL DEFAULT ''"],
+    ['end_time', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, colDef] of extraAvailCols) {
+    if (!availCols.includes(colName)) {
+      db.exec(`ALTER TABLE caregiver_availability ADD COLUMN ${colName} ${colDef};`);
+    }
+  }
+
+  // Backfill seeded slots with ISO date & 24h times so they appear in calendar views
+  db.exec(`
+    UPDATE caregiver_availability
+    SET slot_date = '2027-01-02', start_time = '15:30', end_time = '18:30'
+    WHERE slot_date = '' AND day_label LIKE '%Jan 2%';
+    UPDATE caregiver_availability
+    SET slot_date = '2027-01-04', start_time = '09:00', end_time = '12:30'
+    WHERE slot_date = '' AND day_label LIKE '%Jan 4%';
+    UPDATE caregiver_availability
+    SET slot_date = '2027-01-06', start_time = '17:00', end_time = '19:30'
+    WHERE slot_date = '' AND day_label LIKE '%Jan 6%';
+  `);
+
   const availCount = db.prepare('SELECT COUNT(*) AS count FROM caregiver_availability').get();
   if (availCount.count === 0) {
     const cg = db

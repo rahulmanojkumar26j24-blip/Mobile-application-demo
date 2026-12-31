@@ -8,6 +8,7 @@ export function CommunityDirectory({
   token = '',
   onOpenAuth = null,
   onNotify = null,
+  onViewCalendar = null,
 }) {
   const [members, setMembers] = useState([]);
   const [neighbourhoods, setNeighbourhoods] = useState([]);
@@ -220,6 +221,15 @@ export function CommunityDirectory({
       return (
         <div className="dir-conn-row">
           <span className="status-badge accepted">Connected</span>
+          {member.role === 'caregiver' && onViewCalendar && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onViewCalendar(member.id)}
+            >
+              View calendar
+            </Button>
+          )}
           <Button
             variant="danger"
             size="sm"

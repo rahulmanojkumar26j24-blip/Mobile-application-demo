@@ -731,29 +731,117 @@ app.delete('/api/caregiver-offers/:id', requireAuth, (req, res) => {
   return res.json({ message: 'Offer removed.' });
 });
 
-// Caregiver shares a new availability slot
-app.post('/api/caregiver/availability', requireAuth, requireRole('caregiver'), (req, res) => {
-  const dayLabel = String(req.body?.day_label ?? '').trim();
-  const timeSlot = String(req.body?.time_slot ?? '').trim();
+function hasOverlappingSlot(userId, slotDate, startTime, endTime, excludeId = null) {
+  if (!slotDate || !startTime || !endTime) return null;
+  const rows = db
+    .prepare(
+      `SELECT id, start_time, end_time, day_label
+       FROM caregiver_availability
+       WHERE user_id = ? AND slot_date = ? AND start_time != '' AND end_time != ''
+         ${excludeId ? 'AND id != ?' : ''}`
+    )
+    .all(...(excludeId ? [userId, slotDate, excludeId] : [userId, slotDate]));
+
+  return rows.find((row) => startTime < row.end_time && endTime > row.start_time) || null;
+}
+
+function formatDayLabel(isoDate) {
+  if (!isoDate) return '';
+  try {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return isoDate;
+  }
+}
+
+// View a caregiver's availability calendar (owner, admin, or approved connected/exchange parents only)
+app.get('/api/calendar/:caregiverId', requireAuth, (req, res) => {
+  const caregiverId = Number(req.params.caregiverId);
+  const caregiver = db
+    .prepare('SELECT id, full_name, role, neighbourhood, photo_data FROM users WHERE id = ?')
+    .get(caregiverId);
+
+  if (!caregiver) {
+    return res.status(404).json({ error: 'Caregiver not found.' });
+  }
+
+  const isOwner = req.user.id === caregiverId;
+  const isAdmin = req.user.role === 'admin';
+  const isApprovedParent = canMessageUser(req.user.id, caregiverId);
+
+  if (!isOwner && !isAdmin && !isApprovedParent) {
+    return res.status(403).json({
+      error: 'Only approved parents (connected or sharing an accepted exchange) can view this calendar.',
+    });
+  }
+
+  const slots = db
+    .prepare(
+      `SELECT * FROM caregiver_availability
+       WHERE user_id = ?
+       ORDER BY CASE WHEN slot_date = '' THEN 1 ELSE 0 END ASC, slot_date ASC, start_time ASC, id DESC`
+    )
+    .all(caregiverId);
+
+  return res.json({ caregiver, slots, canEdit: isOwner || isAdmin });
+});
+
+// Caregiver shares a new availability slot (with overlap prevention)
+app.post('/api/caregiver/availability', requireAuth, requireRole('caregiver', 'admin'), (req, res) => {
+  const slotDate = String(req.body?.slot_date ?? '').trim();
+  const startTime = String(req.body?.start_time ?? '').trim();
+  const endTime = String(req.body?.end_time ?? '').trim();
+  const dayLabel = String(req.body?.day_label ?? '').trim() || formatDayLabel(slotDate);
+  const timeSlot =
+    String(req.body?.time_slot ?? '').trim() ||
+    (startTime && endTime ? `${startTime} – ${endTime}` : '');
   const neighbourhood = String(req.body?.neighbourhood ?? req.user.neighbourhood).trim();
   const note = String(req.body?.note ?? '').trim();
 
   if (!dayLabel || !timeSlot || !neighbourhood) {
     return res.status(400).json({
-      error: 'Please enter a day, time slot, and neighbourhood.',
+      error: 'Please enter a date, time slot, and neighbourhood.',
     });
+  }
+
+  if (startTime && endTime) {
+    if (endTime <= startTime) {
+      return res.status(400).json({ error: 'End time must be after start time.' });
+    }
+    const conflict = hasOverlappingSlot(req.user.id, slotDate, startTime, endTime);
+    if (conflict) {
+      return res.status(409).json({
+        error: `This time overlaps with an existing slot (${conflict.start_time} – ${conflict.end_time}) on ${dayLabel}.`,
+      });
+    }
   }
 
   const info = db
     .prepare(
-      `INSERT INTO caregiver_availability (user_id, day_label, time_slot, neighbourhood, note)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT INTO caregiver_availability (
+        user_id, slot_date, start_time, end_time, day_label, time_slot, neighbourhood, note
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(req.user.id, dayLabel, timeSlot, neighbourhood, note || null);
+    .run(
+      req.user.id,
+      slotDate,
+      startTime,
+      endTime,
+      dayLabel,
+      timeSlot,
+      neighbourhood,
+      note || null
+    );
 
   db.prepare(
-    `INSERT INTO notifications (title, message, status, is_read)
-     VALUES (?, ?, 'active', 0)`
+    `INSERT INTO notifications (title, message, status, is_read, category)
+     VALUES (?, ?, 'active', 0, 'offer')`
   ).run('Availability shared', `${req.user.full_name} · ${dayLabel}, ${timeSlot}`);
 
   const created = db
@@ -761,6 +849,63 @@ app.post('/api/caregiver/availability', requireAuth, requireRole('caregiver'), (
     .get(Number(info.lastInsertRowid));
 
   return res.status(201).json(created);
+});
+
+// Edit an existing availability slot (with overlap prevention)
+app.put('/api/caregiver/availability/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM caregiver_availability WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Availability slot not found.' });
+  }
+  if (existing.user_id !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only edit your own availability.' });
+  }
+
+  const slotDate = String(req.body?.slot_date ?? existing.slot_date ?? '').trim();
+  const startTime = String(req.body?.start_time ?? existing.start_time ?? '').trim();
+  const endTime = String(req.body?.end_time ?? existing.end_time ?? '').trim();
+  const dayLabel = String(req.body?.day_label ?? '').trim() || formatDayLabel(slotDate) || existing.day_label;
+  const timeSlot =
+    String(req.body?.time_slot ?? '').trim() ||
+    (startTime && endTime ? `${startTime} – ${endTime}` : existing.time_slot);
+  const neighbourhood = String(req.body?.neighbourhood ?? existing.neighbourhood).trim();
+  const note = String(req.body?.note ?? existing.note ?? '').trim();
+
+  if (startTime && endTime) {
+    if (endTime <= startTime) {
+      return res.status(400).json({ error: 'End time must be after start time.' });
+    }
+    const conflict = hasOverlappingSlot(existing.user_id, slotDate, startTime, endTime, id);
+    if (conflict) {
+      return res.status(409).json({
+        error: `This time overlaps with another slot (${conflict.start_time} – ${conflict.end_time}) on ${dayLabel}.`,
+      });
+    }
+  }
+
+  db.prepare(
+    `UPDATE caregiver_availability
+     SET slot_date = ?, start_time = ?, end_time = ?, day_label = ?, time_slot = ?, neighbourhood = ?, note = ?
+     WHERE id = ?`
+  ).run(slotDate, startTime, endTime, dayLabel, timeSlot, neighbourhood, note || null, id);
+
+  const updated = db.prepare('SELECT * FROM caregiver_availability WHERE id = ?').get(id);
+  return res.json(updated);
+});
+
+// Delete an availability slot
+app.delete('/api/caregiver/availability/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM caregiver_availability WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Availability slot not found.' });
+  }
+  if (existing.user_id !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only remove your own availability.' });
+  }
+  db.prepare('DELETE FROM caregiver_availability WHERE id = ?').run(id);
+  return res.json({ message: 'Availability slot removed.' });
 });
 
 app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) => {

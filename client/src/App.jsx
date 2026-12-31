@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal.jsx';
+import { AvailabilityCalendar } from './components/AvailabilityCalendar.jsx';
 import { CommunityDirectory } from './components/CommunityDirectory.jsx';
 import { ExploreCaregivers } from './components/ExploreCaregivers.jsx';
 import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
@@ -213,7 +214,8 @@ export default function App() {
     () => localStorage.getItem('leafcare_token') || sessionStorage.getItem('leafcare_token') || ''
   );
   const [currentUser, setCurrentUser] = useState(null);
-  const [view, setView] = useState('landing'); // 'landing' | 'dashboard' | 'request-details'
+  const [view, setView] = useState('landing'); // 'landing' | 'dashboard' | 'request-details' | 'messages' | 'calendar'
+  const [calendarCaregiverId, setCalendarCaregiverId] = useState(null);
   const [activeRequestId, setActiveRequestId] = useState(null);
   const [previousView, setPreviousView] = useState('landing');
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -713,7 +715,15 @@ export default function App() {
         )}
       </header>
 
-      {view === 'messages' && currentUser && sessionToken ? (
+      {view === 'calendar' && calendarCaregiverId && sessionToken ? (
+        <AvailabilityCalendar
+          caregiverId={calendarCaregiverId}
+          apiBase={API_BASE}
+          token={sessionToken}
+          onBack={() => setView(previousView || 'landing')}
+          onNotify={showToast}
+        />
+      ) : view === 'messages' && currentUser && sessionToken ? (
         <MessagesPage
           apiBase={API_BASE}
           currentUser={currentUser}
@@ -746,6 +756,11 @@ export default function App() {
           }}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onViewCalendar={(id) => {
+            setPreviousView(view);
+            setCalendarCaregiverId(id);
+            setView('calendar');
+          }}
         />
       ) : view === 'dashboard' && currentUser && sessionToken ? (
         <RoleDashboard
@@ -878,6 +893,11 @@ export default function App() {
           onSelectRequest={openRequestPage}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onViewCalendar={(id) => {
+            setPreviousView(view);
+            setCalendarCaregiverId(id);
+            setView('calendar');
+          }}
         />
 
         {/* Explore Caregivers (post, edit, remove offers of help) */}
@@ -888,6 +908,11 @@ export default function App() {
           refreshKey={currentUser?.id || 0}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onViewCalendar={(id) => {
+            setPreviousView(view);
+            setCalendarCaregiverId(id);
+            setView('calendar');
+          }}
         />
 
         {/* Community Directory (public profiles with private contact hidden) */}
@@ -898,6 +923,11 @@ export default function App() {
           token={sessionToken}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onViewCalendar={(id) => {
+            setPreviousView(view);
+            setCalendarCaregiverId(id);
+            setView('calendar');
+          }}
         />
 
         {/* Testimonials */}

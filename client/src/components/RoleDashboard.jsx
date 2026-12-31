@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AvailabilityCalendar } from './AvailabilityCalendar.jsx';
 import { Button, Card, ErrorState, LoadingSkeleton, Modal, TextField } from './ui';
 
 export function RoleDashboard({
@@ -563,6 +564,15 @@ export function RoleDashboard({
                 </div>
               </div>
             </aside>
+          </div>
+
+          <div style={{ marginTop: 28 }}>
+            <AvailabilityCalendar
+              caregiverId={user.id}
+              apiBase={apiBase}
+              token={token}
+              defaultNeighbourhood={user.neighbourhood}
+            />
           </div>
         </>
       )}
