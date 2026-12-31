@@ -171,6 +171,23 @@ export function initDatabase() {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       CHECK (requester_id != recipient_id)
     );
+
+    CREATE TABLE IF NOT EXISTS caregiver_help_offers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      available_dates TEXT NOT NULL,
+      time_slots TEXT NOT NULL,
+      neighbourhood TEXT NOT NULL,
+      experience TEXT NOT NULL,
+      skills TEXT NOT NULL,
+      preferred_ages TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'paused')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Seed demo accounts for each role if missing
@@ -361,6 +378,46 @@ export function initDatabase() {
       insertAvail.run(cg.id, 'Thu, Jan 2', '3:30 PM – 6:30 PM', 'Greenwood Lane', 'Available for after-school pickup');
       insertAvail.run(cg.id, 'Sat, Jan 4', '9:00 AM – 12:30 PM', 'Maple Street', 'Grocery run & light meal prep');
       insertAvail.run(cg.id, 'Mon, Jan 6', '5:00 PM – 7:30 PM', 'Cedar Park', 'Evening elder companionship');
+    }
+  }
+
+  const helpOfferCount = db
+    .prepare('SELECT COUNT(*) AS count FROM caregiver_help_offers')
+    .get();
+  if (helpOfferCount.count === 0) {
+    const cg = db
+      .prepare("SELECT id FROM users WHERE LOWER(email) = 'caregiver@leafcare.dev'")
+      .get();
+    if (cg) {
+      const insertHelpOffer = db.prepare(`
+        INSERT INTO caregiver_help_offers (
+          user_id, title, available_dates, time_slots, neighbourhood,
+          experience, skills, preferred_ages, notes, status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+      `);
+      insertHelpOffer.run(
+        cg.id,
+        'After-school pickup, reading & homework help',
+        'Tue, Thu & Fri (Jan 2027)',
+        '3:30 PM – 6:30 PM',
+        'Maple Street',
+        '4 years neighborhood childcare & elementary tutoring',
+        'Homework help, First aid, Light snacks, Story time',
+        'Ages 5–10',
+        'Happy to arrange a short intro video call and share two local family references.'
+      );
+      insertHelpOffer.run(
+        cg.id,
+        'Calm weekend morning childcare & errands',
+        'Saturdays & Sundays',
+        '9:00 AM – 1:00 PM',
+        'Greenwood Lane',
+        'Experienced with toddlers, school-age kids, and senior companionship',
+        'Arts & crafts, Meal prep, Outdoor play, Pet friendly',
+        'Ages 3–9',
+        'Please let me know about any allergies or nap routines ahead of time.'
+      );
     }
   }
 }

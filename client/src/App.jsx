@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal.jsx';
 import { CommunityDirectory } from './components/CommunityDirectory.jsx';
+import { ExploreCaregivers } from './components/ExploreCaregivers.jsx';
 import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
@@ -26,6 +27,7 @@ const NAV_LINKS = [
   { href: '#home', label: 'Home' },
   { href: '#about', label: 'About' },
   { href: '#opportunities', label: 'Opportunities' },
+  { href: '#caregivers', label: 'Caregivers' },
   { href: '#directory', label: 'Directory' },
   { href: '#how-it-works', label: 'How It Works' },
   { href: '#contact', label: 'Contact' },
@@ -732,6 +734,16 @@ export default function App() {
             setCreateOpen(true);
           }}
           onSelectRequest={openRequestPage}
+          onOpenAuth={() => setAuthOpen(true)}
+          onNotify={showToast}
+        />
+
+        {/* Explore Caregivers (post, edit, remove offers of help) */}
+        <ExploreCaregivers
+          apiBase={API_BASE}
+          currentUser={currentUser}
+          token={sessionToken}
+          refreshKey={currentUser?.id || 0}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
         />

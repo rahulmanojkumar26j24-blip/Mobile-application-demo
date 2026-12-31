@@ -565,6 +565,170 @@ app.get('/api/dashboard/caregiver', requireAuth, requireRole('caregiver'), (req,
   });
 });
 
+// ==========================================================================
+// Explore Caregivers: Offers of Help API (post, edit, remove, list)
+// ==========================================================================
+app.get('/api/caregiver-offers', (req, res) => {
+  const query = String(req.query.q ?? '').trim().toLowerCase();
+  const hood = String(req.query.neighbourhood ?? 'all').trim().toLowerCase();
+
+  const clauses = [];
+  const params = [];
+
+  if (hood && hood !== 'all') {
+    clauses.push('LOWER(o.neighbourhood) = ?');
+    params.push(hood);
+  }
+
+  if (query) {
+    clauses.push(
+      `(LOWER(o.title) LIKE ? OR LOWER(o.skills) LIKE ? OR LOWER(o.experience) LIKE ? OR LOWER(o.preferred_ages) LIKE ? OR LOWER(o.neighbourhood) LIKE ? OR LOWER(o.notes) LIKE ? OR LOWER(u.full_name) LIKE ?)`
+    );
+    const like = `%${query}%`;
+    params.push(like, like, like, like, like, like, like);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const offers = db
+    .prepare(
+      `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo
+       FROM caregiver_help_offers o
+       JOIN users u ON u.id = o.user_id
+       ${whereSql}
+       ORDER BY o.id DESC`
+    )
+    .all(...params);
+
+  const neighbourhoods = db
+    .prepare('SELECT DISTINCT neighbourhood FROM caregiver_help_offers ORDER BY neighbourhood ASC')
+    .all()
+    .map((r) => r.neighbourhood)
+    .filter(Boolean);
+
+  return res.json({ offers, neighbourhoods });
+});
+
+app.post('/api/caregiver-offers', requireAuth, requireRole('caregiver', 'admin'), (req, res) => {
+  const title = String(req.body?.title ?? '').trim();
+  const available_dates = String(req.body?.available_dates ?? '').trim();
+  const time_slots = String(req.body?.time_slots ?? '').trim();
+  const neighbourhood = String(req.body?.neighbourhood ?? req.user.neighbourhood).trim();
+  const experience = String(req.body?.experience ?? '').trim();
+  const skills = String(req.body?.skills ?? '').trim();
+  const preferred_ages = String(req.body?.preferred_ages ?? '').trim();
+  const notes = String(req.body?.notes ?? '').trim();
+
+  if (!title || !available_dates || !time_slots || !neighbourhood || !experience || !skills || !preferred_ages) {
+    return res.status(400).json({
+      error: 'Please fill in title, dates, time slots, neighbourhood, experience, skills, and preferred ages.',
+    });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO caregiver_help_offers (
+        user_id, title, available_dates, time_slots, neighbourhood,
+        experience, skills, preferred_ages, notes, status
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`
+    )
+    .run(
+      req.user.id,
+      title,
+      available_dates,
+      time_slots,
+      neighbourhood,
+      experience,
+      skills,
+      preferred_ages,
+      notes
+    );
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, 'active', 0)`
+  ).run('New caregiver offer posted', `${req.user.full_name} · ${title}`);
+
+  const created = db
+    .prepare(
+      `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo
+       FROM caregiver_help_offers o
+       JOIN users u ON u.id = o.user_id
+       WHERE o.id = ?`
+    )
+    .get(Number(info.lastInsertRowid));
+
+  return res.status(201).json(created);
+});
+
+app.put('/api/caregiver-offers/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM caregiver_help_offers WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Caregiver offer not found.' });
+  }
+  if (existing.user_id !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only edit your own offers.' });
+  }
+
+  const title = String(req.body?.title ?? existing.title).trim();
+  const available_dates = String(req.body?.available_dates ?? existing.available_dates).trim();
+  const time_slots = String(req.body?.time_slots ?? existing.time_slots).trim();
+  const neighbourhood = String(req.body?.neighbourhood ?? existing.neighbourhood).trim();
+  const experience = String(req.body?.experience ?? existing.experience).trim();
+  const skills = String(req.body?.skills ?? existing.skills).trim();
+  const preferred_ages = String(req.body?.preferred_ages ?? existing.preferred_ages).trim();
+  const notes = String(req.body?.notes ?? existing.notes ?? '').trim();
+
+  if (!title || !available_dates || !time_slots || !neighbourhood) {
+    return res.status(400).json({
+      error: 'Title, dates, time slots, and neighbourhood are required.',
+    });
+  }
+
+  db.prepare(
+    `UPDATE caregiver_help_offers
+     SET title = ?, available_dates = ?, time_slots = ?, neighbourhood = ?,
+         experience = ?, skills = ?, preferred_ages = ?, notes = ?,
+         updated_at = datetime('now')
+     WHERE id = ?`
+  ).run(
+    title,
+    available_dates,
+    time_slots,
+    neighbourhood,
+    experience,
+    skills,
+    preferred_ages,
+    notes,
+    id
+  );
+
+  const updated = db
+    .prepare(
+      `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo
+       FROM caregiver_help_offers o
+       JOIN users u ON u.id = o.user_id
+       WHERE o.id = ?`
+    )
+    .get(id);
+  return res.json(updated);
+});
+
+app.delete('/api/caregiver-offers/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM caregiver_help_offers WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Caregiver offer not found.' });
+  }
+  if (existing.user_id !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only remove your own offers.' });
+  }
+
+  db.prepare('DELETE FROM caregiver_help_offers WHERE id = ?').run(id);
+  return res.json({ message: 'Offer removed.' });
+});
+
 // Caregiver shares a new availability slot
 app.post('/api/caregiver/availability', requireAuth, requireRole('caregiver'), (req, res) => {
   const dayLabel = String(req.body?.day_label ?? '').trim();
