@@ -1672,3 +1672,196 @@ a.brand {
   height: 100%;
   object-fit: cover;
 }
+
+/* ==========================================================================
+   Sign In, Password Reset & Role-Based Protected Dashboards
+   ========================================================================== */
+.auth-info {
+  padding: 10px 13px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  border: 1px solid rgba(91, 138, 107, 0.25);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.auth-demo-code {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--cream);
+  border: 1px solid var(--cream-border);
+  font-size: 0.86rem;
+  color: var(--charcoal);
+}
+
+.auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.remember-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--charcoal);
+  cursor: pointer;
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--orange);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--cream);
+  border: 1px solid var(--cream-border);
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.demo-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.demo-chip {
+  border: 1px solid var(--cream-border);
+  background: var(--surface);
+  color: var(--charcoal);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-chip:hover {
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+/* Protected Role Dashboard */
+.dashboard-view {
+  min-height: 70vh;
+}
+
+.dashboard-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.dashboard-header h1 {
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  font-weight: 800;
+}
+
+.hero-sub {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.dashboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.dash-stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+}
+
+.dash-stat-card.alert {
+  border-left: 4px solid var(--status-cancelled);
+}
+
+.dash-stat-card strong {
+  display: block;
+  font-family: 'Nunito', sans-serif;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: var(--green-dark);
+}
+
+.dash-stat-card.alert strong {
+  color: var(--status-cancelled-text);
+}
+
+.dash-stat-card span {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.dash-section-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  margin: 0 0 14px;
+}
+
+.members-table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.members-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.members-table th,
+.members-table td {
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.members-table th {
+  background: var(--cream);
+  color: var(--charcoal);
+  font-weight: 700;
+}
+
+.members-table tr:last-child td {
+  border-bottom: none;
+}
+
+@media (min-width: 768px) {
+  .dashboard-header {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}

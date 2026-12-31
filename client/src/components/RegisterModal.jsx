@@ -145,7 +145,7 @@ export function RegisterModal({ open, apiBase, onClose, onRegistered }) {
       }
 
       setCreatedUser(data.user);
-      onRegistered?.(data.user);
+      onRegistered?.(data.user, data.token);
     } catch {
       setServerError('Could not reach the LeafCare server. Please try again.');
     } finally {

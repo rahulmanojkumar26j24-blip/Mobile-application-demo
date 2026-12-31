@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { AuthModal } from './components/AuthModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
+import { RoleDashboard } from './components/RoleDashboard.jsx';
 import {
   Button,
   Card,
@@ -193,7 +195,12 @@ export default function App() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [sessionToken, setSessionToken] = useState(
+    () => localStorage.getItem('leafcare_token') || sessionStorage.getItem('leafcare_token') || ''
+  );
   const [currentUser, setCurrentUser] = useState(null);
+  const [view, setView] = useState('landing'); // 'landing' | 'dashboard'
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -247,6 +254,56 @@ export default function App() {
   useEffect(() => {
     loadAll(activeFilter);
   }, [activeFilter]);
+
+  // Restore remembered session automatically on load
+  useEffect(() => {
+    if (!sessionToken) return;
+    fetch(`${API_BASE}/auth/me`, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('expired'))))
+      .then((data) => {
+        setCurrentUser(data.user);
+      })
+      .catch(() => {
+        localStorage.removeItem('leafcare_token');
+        sessionStorage.removeItem('leafcare_token');
+        setSessionToken('');
+        setCurrentUser(null);
+      });
+  }, [sessionToken]);
+
+  function handleAuthenticated({ token, user, rememberMe }) {
+    localStorage.removeItem('leafcare_token');
+    sessionStorage.removeItem('leafcare_token');
+    if (rememberMe) {
+      localStorage.setItem('leafcare_token', token);
+    } else {
+      sessionStorage.setItem('leafcare_token', token);
+    }
+    setSessionToken(token);
+    setCurrentUser(user);
+    setView('dashboard');
+    showToast(`Signed in as ${user.full_name} (${user.role}).`);
+  }
+
+  async function handleLogout() {
+    try {
+      if (sessionToken) {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+      }
+    } finally {
+      localStorage.removeItem('leafcare_token');
+      sessionStorage.removeItem('leafcare_token');
+      setSessionToken('');
+      setCurrentUser(null);
+      setView('landing');
+      showToast('You have been logged out.');
+    }
+  }
 
   async function handleToggleNotifs() {
     const next = !showNotifs;
@@ -382,24 +439,41 @@ export default function App() {
 
           <div className="nav-right">
             {currentUser ? (
-              <div className="user-pill" title={`${currentUser.role} · ${currentUser.neighbourhood}`}>
-                <span className="user-pill__dot">
-                  {currentUser.photo_data ? (
-                    <img src={currentUser.photo_data} alt={currentUser.full_name} />
-                  ) : (
-                    currentUser.full_name[0]?.toUpperCase()
-                  )}
-                </span>
-                <span className="db-pill-label">{currentUser.full_name.split(' ')[0]}</span>
-              </div>
+              <>
+                <Button
+                  variant={view === 'dashboard' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => setView(view === 'dashboard' ? 'landing' : 'dashboard')}
+                >
+                  {view === 'dashboard' ? 'Home' : 'Dashboard'}
+                </Button>
+                <div className="user-pill" title={`${currentUser.role} · ${currentUser.neighbourhood}`}>
+                  <span className="user-pill__dot">
+                    {currentUser.photo_data ? (
+                      <img src={currentUser.photo_data} alt={currentUser.full_name} />
+                    ) : (
+                      currentUser.full_name[0]?.toUpperCase()
+                    )}
+                  </span>
+                  <span className="db-pill-label">{currentUser.full_name.split(' ')[0]}</span>
+                </div>
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  Log out
+                </Button>
+              </>
             ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setRegisterOpen(true)}
-              >
-                Sign up
-              </Button>
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setAuthOpen(true)}>
+                  Sign in
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRegisterOpen(true)}
+                >
+                  Sign up
+                </Button>
+              </>
             )}
 
             <div className="db-pill" title="Backend database connection status">
@@ -468,7 +542,21 @@ export default function App() {
         )}
       </header>
 
-      <main className="container">
+      {view === 'dashboard' && currentUser && sessionToken ? (
+        <RoleDashboard
+          user={currentUser}
+          token={sessionToken}
+          apiBase={API_BASE}
+          onLogout={handleLogout}
+          onBackHome={() => setView('landing')}
+          onCreateRequest={() => {
+            setFieldErrors({});
+            setCreateOpen(true);
+          }}
+          onSelectRequest={(req) => setSelectedRequest(req)}
+        />
+      ) : (
+        <main className="container">
         {/* Welcoming Banner */}
         <section className="welcome-banner">
           <div className="welcome-banner__content">
@@ -683,7 +771,8 @@ export default function App() {
             ))}
           </div>
         </section>
-      </main>
+        </main>
+      )}
 
       {/* Footer with Contact Details */}
       <footer id="contact" className="site-footer">
@@ -884,11 +973,22 @@ export default function App() {
         open={registerOpen}
         apiBase={API_BASE}
         onClose={() => setRegisterOpen(false)}
-        onRegistered={(user) => {
-          setCurrentUser(user);
-          showToast(`Welcome to LeafCare, ${user.full_name}!`);
+        onRegistered={(user, token) => {
+          if (token) {
+            handleAuthenticated({ token, user, rememberMe: true });
+          } else {
+            setCurrentUser(user);
+            showToast(`Welcome to LeafCare, ${user.full_name}!`);
+          }
           loadAll(activeFilter);
         }}
+      />
+
+      <AuthModal
+        open={authOpen}
+        apiBase={API_BASE}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={handleAuthenticated}
       />
 
       <Toast

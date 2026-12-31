@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +12,7 @@ const VALID_STATUSES = [
   'reported',
 ];
 
-const VALID_ROLES = ['parent', 'caregiver'];
+const VALID_ROLES = ['parent', 'caregiver', 'admin'];
 
 const dbPathFromEnv = process.env.DATABASE_PATH || './data/leafcare.db';
 const resolvedDbPath = path.resolve(process.cwd(), dbPathFromEnv);
@@ -20,20 +21,85 @@ fs.mkdirSync(path.dirname(resolvedDbPath), { recursive: true });
 
 export const db = new DatabaseSync(resolvedDbPath);
 
-export function initDatabase() {
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
 
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      full_name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      phone TEXT NOT NULL,
-      password_hash TEXT NOT NULL,
-      password_salt TEXT NOT NULL,
-      neighbourhood TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('parent', 'caregiver')),
-      photo_data TEXT,
+export function verifyPassword(password, salt, expectedHash) {
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function ensureUsersSupportsAdminRole() {
+  const table = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+
+  if (!table) {
+    db.exec(`
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        phone TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        neighbourhood TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('parent', 'caregiver', 'admin')),
+        photo_data TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+    return;
+  }
+
+  if (!table.sql.includes("'admin'")) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      ALTER TABLE users RENAME TO users_old;
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        phone TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        neighbourhood TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('parent', 'caregiver', 'admin')),
+        photo_data TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO users (id, full_name, email, phone, password_hash, password_salt, neighbourhood, role, photo_data, created_at)
+      SELECT id, full_name, email, phone, password_hash, password_salt, neighbourhood, role, photo_data, created_at
+      FROM users_old;
+      DROP TABLE users_old;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+}
+
+export function initDatabase() {
+  db.exec(`PRAGMA journal_mode = WAL;`);
+  ensureUsersSupportsAdminRole();
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      remember_me INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -59,6 +125,26 @@ export function initDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Seed demo accounts for each role if missing
+  const demoAccounts = [
+    ['Maya Nair', 'parent@leafcare.dev', '+91 98765 11111', 'Parent!123', 'Greenwood Lane', 'parent'],
+    ['Rohan Verma', 'caregiver@leafcare.dev', '+91 98765 22222', 'Caregiver!123', 'Maple Street', 'caregiver'],
+    ['LeafCare Admin', 'admin@leafcare.dev', '+91 98765 33333', 'Admin!123', 'Community Hub', 'admin'],
+  ];
+
+  const findUser = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)');
+  const insertUser = db.prepare(`
+    INSERT INTO users (full_name, email, phone, password_hash, password_salt, neighbourhood, role)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const [name, email, phone, pass, hood, role] of demoAccounts) {
+    if (!findUser.get(email)) {
+      const { salt, hash } = hashPassword(pass);
+      insertUser.run(name, email, phone, hash, salt, hood, role);
+    }
+  }
 
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM requests').get();
   if (countRow.count === 0) {

@@ -5,10 +5,11 @@ import cors from 'cors';
 
 import {
   db,
+  hashPassword,
   initDatabase,
   resolvedDbPath,
-  VALID_ROLES,
   VALID_STATUSES,
+  verifyPassword,
 } from './db.js';
 
 initDatabase();
@@ -28,12 +29,6 @@ app.use(express.json({ limit: '4mb' }));
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[+]?[\d\s\-()]{7,20}$/;
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt, hash };
-}
-
 function getSafeUser(row) {
   if (!row) return null;
   return {
@@ -45,6 +40,65 @@ function getSafeUser(row) {
     role: row.role,
     photo_data: row.photo_data || null,
     created_at: row.created_at,
+  };
+}
+
+function createSession(userId, rememberMe = false) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const durationMs = rememberMe
+    ? 30 * 24 * 60 * 60 * 1000 // 30 days
+    : 24 * 60 * 60 * 1000; // 24 hours
+  const expiresAt = new Date(Date.now() + durationMs).toISOString();
+
+  db.prepare(
+    `INSERT INTO sessions (token, user_id, remember_me, expires_at)
+     VALUES (?, ?, ?, ?)`
+  ).run(token, userId, rememberMe ? 1 : 0, expiresAt);
+
+  return { token, expires_at: expiresAt };
+}
+
+function extractBearerToken(req) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  return header.slice(7).trim() || null;
+}
+
+function requireAuth(req, res, next) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Please sign in to access this area.' });
+  }
+
+  const session = db
+    .prepare(
+      `SELECT s.token, s.expires_at, u.*
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = ?`
+    )
+    .get(token);
+
+  if (!session) {
+    return res.status(401).json({ error: 'Session is invalid. Please sign in again.' });
+  }
+
+  if (new Date(session.expires_at).getTime() < Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+  }
+
+  req.sessionToken = token;
+  req.user = getSafeUser(session);
+  return next();
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ error: 'You do not have permission to view this dashboard.' });
+    }
+    return next();
   };
 }
 
@@ -90,22 +144,12 @@ app.post('/api/auth/register', (req, res) => {
   const cleanNeighbourhood = String(neighbourhood ?? '').trim();
   const cleanRole = String(role ?? '').trim().toLowerCase();
 
-  if (cleanName.length < 2) {
-    errors.full_name = 'Please enter your full name.';
-  }
-  if (!EMAIL_REGEX.test(cleanEmail)) {
-    errors.email = 'Please enter a valid email address.';
-  }
-  if (!PHONE_REGEX.test(cleanPhone)) {
-    errors.phone = 'Please enter a valid phone number.';
-  }
-  if (rawPassword.length < 8) {
-    errors.password = 'Password must be at least 8 characters long.';
-  }
-  if (cleanNeighbourhood.length < 2) {
-    errors.neighbourhood = 'Please enter your neighbourhood.';
-  }
-  if (!VALID_ROLES.includes(cleanRole)) {
+  if (cleanName.length < 2) errors.full_name = 'Please enter your full name.';
+  if (!EMAIL_REGEX.test(cleanEmail)) errors.email = 'Please enter a valid email address.';
+  if (!PHONE_REGEX.test(cleanPhone)) errors.phone = 'Please enter a valid phone number.';
+  if (rawPassword.length < 8) errors.password = 'Password must be at least 8 characters long.';
+  if (cleanNeighbourhood.length < 2) errors.neighbourhood = 'Please enter your neighbourhood.';
+  if (!['parent', 'caregiver'].includes(cleanRole)) {
     errors.role = 'Please choose either Parent or Caregiver.';
   }
 
@@ -128,7 +172,6 @@ app.post('/api/auth/register', (req, res) => {
     });
   }
 
-  // Explicitly block duplicate emails
   const existing = db
     .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
     .get(cleanEmail);
@@ -160,6 +203,9 @@ app.post('/api/auth/register', (req, res) => {
         cleanPhoto
       );
 
+    const userId = Number(info.lastInsertRowid);
+    const session = createSession(userId, true);
+
     db.prepare(
       `INSERT INTO notifications (title, message, status, is_read)
        VALUES (?, ?, 'accepted', 0)`
@@ -168,12 +214,12 @@ app.post('/api/auth/register', (req, res) => {
       `${cleanName} (${cleanRole}) · ${cleanNeighbourhood}`
     );
 
-    const created = db
-      .prepare('SELECT * FROM users WHERE id = ?')
-      .get(Number(info.lastInsertRowid));
+    const created = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
 
     return res.status(201).json({
       message: 'Account created successfully.',
+      token: session.token,
+      expires_at: session.expires_at,
       user: getSafeUser(created),
     });
   } catch (error) {
@@ -187,6 +233,161 @@ app.post('/api/auth/register', (req, res) => {
     }
     return res.status(500).json({ error: 'Unable to create account right now.' });
   }
+});
+
+// Sign in with email and password
+app.post('/api/auth/login', (req, res) => {
+  const { email, password, rememberMe } = req.body ?? {};
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  const rawPassword = String(password ?? '');
+
+  if (!EMAIL_REGEX.test(cleanEmail) || !rawPassword) {
+    return res.status(400).json({ error: 'Please enter both a valid email and password.' });
+  }
+
+  const user = db
+    .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(cleanEmail);
+
+  if (!user || !verifyPassword(rawPassword, user.password_salt, user.password_hash)) {
+    return res.status(401).json({ error: 'Incorrect email or password.' });
+  }
+
+  const session = createSession(user.id, Boolean(rememberMe));
+  return res.json({
+    token: session.token,
+    expires_at: session.expires_at,
+    rememberMe: Boolean(rememberMe),
+    user: getSafeUser(user),
+  });
+});
+
+// Restore current session
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  return res.json({ user: req.user });
+});
+
+// Log out (invalidate session)
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  db.prepare('DELETE FROM sessions WHERE token = ?').run(req.sessionToken);
+  return res.json({ message: 'Logged out successfully.' });
+});
+
+// Password reset request
+app.post('/api/auth/forgot-password', (req, res) => {
+  const cleanEmail = String(req.body?.email ?? '').trim().toLowerCase();
+  if (!EMAIL_REGEX.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  const user = db
+    .prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(cleanEmail);
+
+  if (!user) {
+    return res.json({
+      message: 'If an account matches that email, a reset code has been generated.',
+    });
+  }
+
+  const resetToken = crypto.randomBytes(6).toString('hex').toUpperCase();
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+  db.prepare(
+    `INSERT INTO password_resets (token, user_id, expires_at, used)
+     VALUES (?, ?, ?, 0)`
+  ).run(resetToken, user.id, expiresAt);
+
+  return res.json({
+    message: 'Reset code created. It expires in 30 minutes.',
+    demoResetToken: resetToken,
+  });
+});
+
+// Complete password reset
+app.post('/api/auth/reset-password', (req, res) => {
+  const token = String(req.body?.token ?? '').trim().toUpperCase();
+  const newPassword = String(req.body?.newPassword ?? '');
+
+  if (!token) {
+    return res.status(400).json({ error: 'Please enter your reset code.' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+  }
+
+  const record = db
+    .prepare('SELECT * FROM password_resets WHERE token = ? AND used = 0')
+    .get(token);
+
+  if (!record || new Date(record.expires_at).getTime() < Date.now()) {
+    return res.status(400).json({ error: 'This reset code is invalid or expired.' });
+  }
+
+  const { salt, hash } = hashPassword(newPassword);
+
+  db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?').run(
+    hash,
+    salt,
+    record.user_id
+  );
+  db.prepare('UPDATE password_resets SET used = 1 WHERE token = ?').run(token);
+  // Invalidate older sessions after password change
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(record.user_id);
+
+  return res.json({ message: 'Your password has been updated. Please sign in.' });
+});
+
+// Protected Role-Based Dashboards
+app.get('/api/dashboard/parent', requireAuth, requireRole('parent'), (req, res) => {
+  const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+  return res.json({
+    role: 'parent',
+    user: req.user,
+    stats: {
+      pending: requests.filter((r) => r.status === 'pending').length,
+      active: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
+      completed: requests.filter((r) => r.status === 'completed').length,
+    },
+    requests,
+  });
+});
+
+app.get('/api/dashboard/caregiver', requireAuth, requireRole('caregiver'), (req, res) => {
+  const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+  return res.json({
+    role: 'caregiver',
+    user: req.user,
+    stats: {
+      open: requests.filter((r) => r.status === 'pending').length,
+      assigned: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
+      completed: requests.filter((r) => r.status === 'completed').length,
+    },
+    requests: requests.filter((r) => r.status !== 'reported'),
+  });
+});
+
+app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) => {
+  const users = db
+    .prepare(
+      'SELECT id, full_name, email, phone, neighbourhood, role, created_at FROM users ORDER BY id DESC'
+    )
+    .all();
+  const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+
+  return res.json({
+    role: 'admin',
+    user: req.user,
+    stats: {
+      parents: users.filter((u) => u.role === 'parent').length,
+      caregivers: users.filter((u) => u.role === 'caregiver').length,
+      admins: users.filter((u) => u.role === 'admin').length,
+      reported: requests.filter((r) => r.status === 'reported').length,
+      totalRequests: requests.length,
+    },
+    members: users,
+    reportedRequests: requests.filter((r) => r.status === 'reported'),
+  });
 });
 
 // List requests (with optional ?status= filter)
