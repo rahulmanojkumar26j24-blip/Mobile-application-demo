@@ -14,6 +14,77 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
+const NAV_LINKS = [
+  { href: '#home', label: 'Home' },
+  { href: '#about', label: 'About' },
+  { href: '#opportunities', label: 'Opportunities' },
+  { href: '#how-it-works', label: 'How It Works' },
+  { href: '#contact', label: 'Contact' },
+];
+
+const COMMUNITY_BENEFITS = [
+  {
+    title: 'Warm local circles',
+    body: 'Connect with nearby families and neighbors who share your rhythm and care values.',
+  },
+  {
+    title: 'Clear status strips',
+    body: 'Spot pending, active, completed, and cancelled requests immediately with soft colour strips.',
+  },
+  {
+    title: 'Flexible everyday help',
+    body: 'Coordinate after-school pickup, elder companionship, errands, pet care, and home support.',
+  },
+  {
+    title: 'Safety-first reminders',
+    body: 'Gentle prompts help families verify references, meet first, and make thoughtful choices.',
+  },
+];
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: '01',
+    title: 'Share a request',
+    body: 'Post what would make your week easier—timing, neighborhood, and a few friendly details.',
+  },
+  {
+    step: '02',
+    title: 'Connect & review',
+    body: 'Hear from nearby helpers and track every update from pending to accepted or active.',
+  },
+  {
+    step: '03',
+    title: 'Verify & meet first',
+    body: 'Check personal references and arrange a comfortable chat before confirming support.',
+  },
+  {
+    step: '04',
+    title: 'Care with confidence',
+    body: 'Keep completed history neatly saved and flag anything unclear for community review.',
+  },
+];
+
+const TESTIMONIALS = [
+  {
+    quote:
+      'Having a calm, neighborly place to find after-school help has eased our busiest weekday evenings.',
+    name: 'Maya & Arun Nair',
+    role: 'Greenwood Lane',
+  },
+  {
+    quote:
+      'The safety reminders and clear status strips make it effortless to stay organized and thoughtful.',
+    name: 'Priya Menon',
+    role: 'Maple Street',
+  },
+  {
+    quote:
+      'Our grandmother looks forward to her Tuesday tea visits. It truly feels like a welcoming community.',
+    name: 'The Patel Family',
+    role: 'Cedar Park',
+  },
+];
+
 const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'pending', label: 'Pending' },
@@ -103,12 +174,21 @@ function ShieldIcon() {
   );
 }
 
+function MenuIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [requests, setRequests] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [health, setHealth] = useState({ database: 'checking' });
   const [activeFilter, setActiveFilter] = useState('all');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -253,12 +333,25 @@ export default function App() {
     }
   }
 
+  function scrollToSection(href) {
+    setMobileMenuOpen(false);
+    const target = document.querySelector(href);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   return (
-    <div>
+    <div id="home">
       {/* Sticky lightly tinted cream navigation bar */}
       <header className="top-nav">
         <div className="top-nav-inner">
-          <div className="brand">
+          <a
+            href="#home"
+            className="brand"
+            onClick={(e) => {
+              e.preventDefault();
+              scrollToSection('#home');
+            }}
+          >
             <div className="leaf-logo">
               <LeafIcon />
             </div>
@@ -266,7 +359,23 @@ export default function App() {
               <div className="brand-name">LeafCare</div>
               <div className="brand-sub">Neighborhood family support</div>
             </div>
-          </div>
+          </a>
+
+          <nav className="nav-links" aria-label="Primary navigation">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection(link.href);
+                }}
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
 
           <div className="nav-right">
             <div className="db-pill" title="Backend database connection status">
@@ -288,6 +397,16 @@ export default function App() {
               {unreadCount > 0 && <span className="bell-badge" />}
             </button>
 
+            <button
+              type="button"
+              className="bell-btn mobile-menu-btn"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              <MenuIcon />
+            </button>
+
             {showNotifs && (
               <div className="notif-panel" role="region" aria-label="Notifications">
                 <h3>Notifications</h3>
@@ -305,28 +424,71 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <nav className="mobile-nav-drawer" aria-label="Mobile navigation">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="mobile-nav-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection(link.href);
+                }}
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        )}
       </header>
 
       <main className="container">
-        <section className="hero">
-          <div>
-            <h1>Welcome to LeafCare</h1>
-            <p>
-              A warm, welcoming space for families to coordinate everyday help—
-              designed smoothly for phones, tablets, and computers.
+        {/* Welcoming Banner */}
+        <section className="welcome-banner">
+          <div className="welcome-banner__content">
+            <span className="eyebrow">A warmer way for families to help one another</span>
+            <h1>Together, We Care</h1>
+            <p className="welcome-banner__lead">
+              Find trusted everyday support from nearby families—from after-school
+              pickups and errands to warm companionship for older loved ones.
             </p>
+            <div className="welcome-banner__actions">
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => {
+                  setFieldErrors({});
+                  setCreateOpen(true);
+                }}
+              >
+                Get started
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                onClick={() => scrollToSection('#opportunities')}
+              >
+                Browse listings
+              </Button>
+            </div>
           </div>
-          <Button
-            variant="primary"
-            size="md"
-            fullWidth
-            onClick={() => {
-              setFieldErrors({});
-              setCreateOpen(true);
-            }}
-          >
-            + New request
-          </Button>
+
+          <div className="welcome-banner__card">
+            <div className="welcome-stat">
+              <strong>6+</strong>
+              <span>Active neighborhood listings</span>
+            </div>
+            <div className="welcome-stat">
+              <strong>4 colours</strong>
+              <span>Clear left-strip status cues</span>
+            </div>
+            <div className="welcome-stat">
+              <strong>100%</strong>
+              <span>Calm, safety-first guidance</span>
+            </div>
+          </div>
         </section>
 
         {/* Soft cream safety notice */}
@@ -344,77 +506,217 @@ export default function App() {
           </div>
         </aside>
 
-        <div className="filters" role="tablist" aria-label="Filter requests by status">
-          {FILTERS.map((filter) => (
-            <button
-              key={filter.key}
-              type="button"
-              role="tab"
-              aria-selected={activeFilter === filter.key}
-              className={`filter-chip ${activeFilter === filter.key ? 'active' : ''}`}
-              onClick={() => setActiveFilter(filter.key)}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
+        {/* About & Community Benefits */}
+        <section id="about" className="page-section">
+          <div className="section-heading">
+            <span className="eyebrow">About LeafCare</span>
+            <h2>Built around warmth, clarity, and neighborly trust</h2>
+            <p>
+              Life gets full quickly. LeafCare keeps family support simple, calm,
+              and transparent so every member knows where a request stands.
+            </p>
+          </div>
 
-        {loading ? (
-          <LoadingSkeleton count={4} />
-        ) : error ? (
-          <ErrorState
-            message={error}
-            action={
-              <Button variant="secondary" onClick={() => loadAll(activeFilter)}>
-                Try again
-              </Button>
-            }
-          />
-        ) : requests.length === 0 ? (
-          <EmptyState
-            title="No requests in this view"
-            message="Try switching to another filter or post a new request so nearby families can help."
-            action={
-              activeFilter !== 'all' ? (
-                <Button variant="secondary" onClick={() => setActiveFilter('all')}>
-                  Show all requests
-                </Button>
-              ) : (
-                <Button variant="primary" onClick={() => setCreateOpen(true)}>
-                  Post first request
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <section className="request-grid">
-            {requests.map((request) => (
-              <Card
-                key={request.id}
-                status={request.status}
-                interactive
-                onClick={() => setSelectedRequest(request)}
-              >
-                <div className="card-top">
-                  <div className="badge-row">
-                    <span className={`status-badge ${request.status}`}>
-                      {request.status}
-                    </span>
-                    <span className="category-tag">{request.category}</span>
-                  </div>
-                </div>
-                <h3 className="card-title">{request.title}</h3>
-                <p className="card-summary">{request.summary}</p>
-                <div className="meta-row">
-                  <span>{request.family_name}</span>
-                  <span>{request.schedule}</span>
-                  <span>{request.location}</span>
-                </div>
+          <div className="benefits-grid">
+            {COMMUNITY_BENEFITS.map((benefit) => (
+              <Card key={benefit.title} interactive>
+                <div className="benefit-card__dot" aria-hidden="true" />
+                <h3 className="card-title">{benefit.title}</h3>
+                <p className="card-summary" style={{ marginBottom: 0 }}>
+                  {benefit.body}
+                </p>
               </Card>
             ))}
-          </section>
-        )}
+          </div>
+        </section>
+
+        {/* How It Works */}
+        <section id="how-it-works" className="page-section">
+          <div className="section-heading">
+            <span className="eyebrow">How It Works</span>
+            <h2>Simple steps from first post to everyday support</h2>
+          </div>
+
+          <div className="steps-grid">
+            {HOW_IT_WORKS_STEPS.map((item) => (
+              <div key={item.step} className="step-card">
+                <span className="step-number">{item.step}</span>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Opportunities / Live Listings */}
+        <section id="opportunities" className="page-section">
+          <div className="section-header-row">
+            <div className="section-heading" style={{ marginBottom: 0 }}>
+              <span className="eyebrow">Opportunities</span>
+              <h2>Current family listings</h2>
+              <p>
+                Filter by status or click any card to view details and update its
+                progress.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => {
+                setFieldErrors({});
+                setCreateOpen(true);
+              }}
+            >
+              + New request
+            </Button>
+          </div>
+
+          <div className="filters" role="tablist" aria-label="Filter requests by status">
+            {FILTERS.map((filter) => (
+              <button
+                key={filter.key}
+                type="button"
+                role="tab"
+                aria-selected={activeFilter === filter.key}
+                className={`filter-chip ${activeFilter === filter.key ? 'active' : ''}`}
+                onClick={() => setActiveFilter(filter.key)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+
+          {loading ? (
+            <LoadingSkeleton count={4} />
+          ) : error ? (
+            <ErrorState
+              message={error}
+              action={
+                <Button variant="secondary" onClick={() => loadAll(activeFilter)}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : requests.length === 0 ? (
+            <EmptyState
+              title="No requests in this view"
+              message="Try switching to another filter or post a new request so nearby families can help."
+              action={
+                activeFilter !== 'all' ? (
+                  <Button variant="secondary" onClick={() => setActiveFilter('all')}>
+                    Show all requests
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                    Post first request
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <div className="request-grid">
+              {requests.map((request) => (
+                <Card
+                  key={request.id}
+                  status={request.status}
+                  interactive
+                  onClick={() => setSelectedRequest(request)}
+                >
+                  <div className="card-top">
+                    <div className="badge-row">
+                      <span className={`status-badge ${request.status}`}>
+                        {request.status}
+                      </span>
+                      <span className="category-tag">{request.category}</span>
+                    </div>
+                  </div>
+                  <h3 className="card-title">{request.title}</h3>
+                  <p className="card-summary">{request.summary}</p>
+                  <div className="meta-row">
+                    <span>{request.family_name}</span>
+                    <span>{request.schedule}</span>
+                    <span>{request.location}</span>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Testimonials */}
+        <section className="page-section">
+          <div className="section-heading">
+            <span className="eyebrow">Community Voices</span>
+            <h2>Stories from nearby families</h2>
+          </div>
+
+          <div className="testimonials-grid">
+            {TESTIMONIALS.map((item) => (
+              <div key={item.name} className="testimonial-card">
+                <p className="testimonial-quote">“{item.quote}”</p>
+                <div className="testimonial-author">
+                  <strong>{item.name}</strong>
+                  <span>{item.role}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
+
+      {/* Footer with Contact Details */}
+      <footer id="contact" className="site-footer">
+        <div className="site-footer__inner">
+          <div className="footer-brand">
+            <div className="brand">
+              <div className="leaf-logo">
+                <LeafIcon />
+              </div>
+              <div>
+                <div className="brand-name">LeafCare</div>
+                <div className="brand-sub">Together, We Care</div>
+              </div>
+            </div>
+            <p className="footer-note">
+              A warm community platform connecting families with local support.
+              Joining does not equal a background check—please verify references
+              independently.
+            </p>
+          </div>
+
+          <div className="footer-col">
+            <h4>Explore</h4>
+            <ul>
+              {NAV_LINKS.map((link) => (
+                <li key={link.href}>
+                  <a
+                    href={link.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      scrollToSection(link.href);
+                    }}
+                  >
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="footer-col">
+            <h4>Contact Details</h4>
+            <ul className="footer-contact">
+              <li>Email: hello@leafcare.community</li>
+              <li>Phone: +1 (555) 234-5678</li>
+              <li>Hours: Mon–Sat, 8:00 AM – 7:00 PM</li>
+              <li>Hub: 42 Greenwood Lane, Community Center</li>
+            </ul>
+          </div>
+        </div>
+        <div className="site-footer__bottom">
+          © 2026 LeafCare Community. Built with care for neighborhood families.
+        </div>
+      </footer>
 
       {/* New Request Modal / Bottom Sheet */}
       <Modal
