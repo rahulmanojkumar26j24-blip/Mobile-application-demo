@@ -2221,6 +2221,15 @@ app.post('/api/requests/:id/reviews', requireAuth, (req, res) => {
     });
   }
 
+  const duplicate = db
+    .prepare('SELECT id FROM reviews WHERE request_id = ? AND reviewer_id = ?')
+    .get(requestId, req.user.id);
+  if (duplicate) {
+    return res.status(409).json({
+      error: 'You have already left a review for this exchange.',
+    });
+  }
+
   const rating = Number(req.body?.rating);
   const comment = String(req.body?.comment ?? '').trim();
   let revieweeId = Number(req.body?.reviewee_id);
@@ -2244,15 +2253,6 @@ app.post('/api/requests/:id/reviews', requireAuth, (req, res) => {
 
   if (!revieweeId || revieweeId === req.user.id) {
     return res.status(400).json({ error: 'Please choose another participant to review.' });
-  }
-
-  const duplicate = db
-    .prepare('SELECT id FROM reviews WHERE request_id = ? AND reviewer_id = ?')
-    .get(requestId, req.user.id);
-  if (duplicate) {
-    return res.status(409).json({
-      error: 'You have already left a review for this exchange.',
-    });
   }
 
   const info = db

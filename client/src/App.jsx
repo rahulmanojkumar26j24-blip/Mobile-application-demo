@@ -725,6 +725,18 @@ export default function App() {
                 {link.label}
               </a>
             ))}
+            <button
+              type="button"
+              className="mobile-nav-link"
+              style={{ border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer' }}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (view !== 'safety') setPreviousView(view);
+                setView('safety');
+              }}
+            >
+              Safety & Privacy
+            </button>
           </nav>
         )}
       </header>

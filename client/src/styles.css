@@ -3276,3 +3276,38 @@ a.brand {
   color: var(--muted);
   margin-top: 2px;
 }
+
+/* ==========================================================================
+   Mobile Overflow & Narrow Screen Polish (360px–639px)
+   ========================================================================== */
+html,
+body {
+  overflow-x: hidden;
+}
+
+@media (max-width: 639px) {
+  .top-nav-inner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .nav-right {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .db-pill {
+    display: none;
+  }
+
+  .welcome-banner__card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .lifecycle-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
