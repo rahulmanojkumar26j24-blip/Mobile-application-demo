@@ -1,1 +1,14 @@
 .DS_Store
+
+# Node / Web client & server
+node_modules/
+dist/
+.env
+*.local
+
+# SQLite database files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+server/data/
