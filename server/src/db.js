@@ -182,6 +182,25 @@ export function initDatabase() {
     }
   }
 
+  // Enrich seeded demo parent & caregiver profiles if still blank
+  db.prepare(
+    `UPDATE users
+     SET bio = COALESCE(NULLIF(bio, ''), 'Warm family of four looking for calm after-school support and occasional weekend errands.'),
+         experience = COALESCE(NULLIF(experience, ''), 'Parent of two (ages 7 and 9)'),
+         skills = COALESCE(NULLIF(skills, ''), 'School carpool, Meal swaps'),
+         availability = COALESCE(NULLIF(availability, ''), 'Weekdays 3:30 PM – 6:30 PM')
+     WHERE LOWER(email) = 'parent@leafcare.dev'`
+  ).run();
+
+  db.prepare(
+    `UPDATE users
+     SET bio = COALESCE(NULLIF(bio, ''), 'Patient, reliable caregiver who loves helping kids with homework and keeping elders company.'),
+         experience = COALESCE(NULLIF(experience, ''), '4 years neighborhood childcare & elder support'),
+         skills = COALESCE(NULLIF(skills, ''), 'Homework help, First aid, Light meal prep'),
+         availability = COALESCE(NULLIF(availability, ''), 'Tue–Sat, afternoons & mornings')
+     WHERE LOWER(email) = 'caregiver@leafcare.dev'`
+  ).run();
+
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM requests').get();
   if (countRow.count === 0) {
     const insertRequest = db.prepare(`

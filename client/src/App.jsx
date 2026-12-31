@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal.jsx';
+import { CommunityDirectory } from './components/CommunityDirectory.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
 import { RoleDashboard } from './components/RoleDashboard.jsx';
@@ -22,6 +23,7 @@ const NAV_LINKS = [
   { href: '#home', label: 'Home' },
   { href: '#about', label: 'About' },
   { href: '#opportunities', label: 'Opportunities' },
+  { href: '#directory', label: 'Directory' },
   { href: '#how-it-works', label: 'How It Works' },
   { href: '#contact', label: 'Contact' },
 ];
@@ -760,6 +762,12 @@ export default function App() {
             </div>
           )}
         </section>
+
+        {/* Community Directory (public profiles with private contact hidden) */}
+        <CommunityDirectory
+          apiBase={API_BASE}
+          refreshKey={currentUser?.id || 0}
+        />
 
         {/* Testimonials */}
         <section className="page-section">

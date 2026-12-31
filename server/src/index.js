@@ -620,6 +620,56 @@ app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) =>
   });
 });
 
+// Public Community Directory (hides private email, phone, and password fields)
+app.get('/api/directory', (req, res) => {
+  const roleFilter = String(req.query.role ?? 'all').trim().toLowerCase();
+  const neighbourhoodFilter = String(req.query.neighbourhood ?? '').trim().toLowerCase();
+  const query = String(req.query.q ?? '').trim().toLowerCase();
+
+  const clauses = ["role IN ('parent', 'caregiver')"];
+  const params = [];
+
+  if (roleFilter === 'parent' || roleFilter === 'caregiver') {
+    clauses.push('role = ?');
+    params.push(roleFilter);
+  }
+
+  if (neighbourhoodFilter && neighbourhoodFilter !== 'all') {
+    clauses.push('LOWER(neighbourhood) = ?');
+    params.push(neighbourhoodFilter);
+  }
+
+  if (query) {
+    clauses.push(
+      `(LOWER(full_name) LIKE ? OR LOWER(neighbourhood) LIKE ? OR LOWER(bio) LIKE ? OR LOWER(experience) LIKE ? OR LOWER(skills) LIKE ? OR LOWER(availability) LIKE ?)`
+    );
+    const like = `%${query}%`;
+    params.push(like, like, like, like, like, like);
+  }
+
+  const members = db
+    .prepare(
+      `SELECT id, full_name, neighbourhood, role, photo_data, bio, experience, skills, availability, created_at
+       FROM users
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY id DESC`
+    )
+    .all(...params)
+    .map((m) => ({
+      ...m,
+      verification_status: 'self-reported',
+    }));
+
+  const neighbourhoods = db
+    .prepare(
+      "SELECT DISTINCT neighbourhood FROM users WHERE role IN ('parent', 'caregiver') ORDER BY neighbourhood ASC"
+    )
+    .all()
+    .map((r) => r.neighbourhood);
+
+  return res.json({ members, neighbourhoods });
+});
+
 // List requests (with optional ?status= filter)
 app.get('/api/requests', (req, res) => {
   const { status } = req.query;
