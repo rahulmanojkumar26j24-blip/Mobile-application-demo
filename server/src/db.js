@@ -136,6 +136,16 @@ export function initDatabase() {
         CHECK (status IN ('new', 'accepted', 'declined')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS caregiver_availability (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      day_label TEXT NOT NULL,
+      time_slot TEXT NOT NULL,
+      neighbourhood TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Seed demo accounts for each role if missing
@@ -267,6 +277,22 @@ export function initDatabase() {
         'Experienced with ages 6–10 and available for a short video call before we meet.',
         'Weekdays, 3:30 PM – 6:00 PM'
       );
+    }
+  }
+
+  const availCount = db.prepare('SELECT COUNT(*) AS count FROM caregiver_availability').get();
+  if (availCount.count === 0) {
+    const cg = db
+      .prepare("SELECT id FROM users WHERE LOWER(email) = 'caregiver@leafcare.dev'")
+      .get();
+    if (cg) {
+      const insertAvail = db.prepare(`
+        INSERT INTO caregiver_availability (user_id, day_label, time_slot, neighbourhood, note)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      insertAvail.run(cg.id, 'Thu, Jan 2', '3:30 PM – 6:30 PM', 'Greenwood Lane', 'Available for after-school pickup');
+      insertAvail.run(cg.id, 'Sat, Jan 4', '9:00 AM – 12:30 PM', 'Maple Street', 'Grocery run & light meal prep');
+      insertAvail.run(cg.id, 'Mon, Jan 6', '5:00 PM – 7:30 PM', 'Cedar Park', 'Evening elder companionship');
     }
   }
 }

@@ -412,16 +412,65 @@ app.patch('/api/offers/:id', requireAuth, requireRole('parent'), (req, res) => {
 
 app.get('/api/dashboard/caregiver', requireAuth, requireRole('caregiver'), (req, res) => {
   const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+  const offers = db.prepare('SELECT * FROM caregiver_offers ORDER BY id DESC').all();
+  const calendar = db
+    .prepare(
+      'SELECT * FROM caregiver_availability WHERE user_id = ? ORDER BY id DESC LIMIT 6'
+    )
+    .all(req.user.id);
+  const recentActivity = db
+    .prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 5')
+    .all();
+
   return res.json({
     role: 'caregiver',
     user: req.user,
     stats: {
-      open: requests.filter((r) => r.status === 'pending').length,
-      assigned: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
+      totalOffers: offers.length,
+      openRequests: requests.filter((r) => r.status === 'pending').length,
+      pendingReplies: offers.filter((o) => o.status === 'new').length,
+      active: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
       completed: requests.filter((r) => r.status === 'completed').length,
     },
-    requests: requests.filter((r) => r.status !== 'reported'),
+    openRequests: requests.filter((r) => r.status === 'pending'),
+    exchanges: requests.filter((r) =>
+      ['accepted', 'active', 'completed'].includes(r.status)
+    ),
+    calendar,
+    recentActivity,
   });
+});
+
+// Caregiver shares a new availability slot
+app.post('/api/caregiver/availability', requireAuth, requireRole('caregiver'), (req, res) => {
+  const dayLabel = String(req.body?.day_label ?? '').trim();
+  const timeSlot = String(req.body?.time_slot ?? '').trim();
+  const neighbourhood = String(req.body?.neighbourhood ?? req.user.neighbourhood).trim();
+  const note = String(req.body?.note ?? '').trim();
+
+  if (!dayLabel || !timeSlot || !neighbourhood) {
+    return res.status(400).json({
+      error: 'Please enter a day, time slot, and neighbourhood.',
+    });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO caregiver_availability (user_id, day_label, time_slot, neighbourhood, note)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(req.user.id, dayLabel, timeSlot, neighbourhood, note || null);
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, 'active', 0)`
+  ).run('Availability shared', `${req.user.full_name} · ${dayLabel}, ${timeSlot}`);
+
+  const created = db
+    .prepare('SELECT * FROM caregiver_availability WHERE id = ?')
+    .get(Number(info.lastInsertRowid));
+
+  return res.status(201).json(created);
 });
 
 app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) => {

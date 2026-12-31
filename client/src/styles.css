@@ -2036,3 +2036,41 @@ a.brand {
     align-items: start;
   }
 }
+
+/* Caregiver Calendar Preview */
+.calendar-list {
+  display: grid;
+  gap: 10px;
+}
+
+.calendar-slot {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--green);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.calendar-day {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--green-dark);
+  background: var(--green-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-bottom: 4px;
+}
+
+.calendar-slot strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--charcoal);
+}
+
+.calendar-meta {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--muted);
+  margin-top: 2px;
+}

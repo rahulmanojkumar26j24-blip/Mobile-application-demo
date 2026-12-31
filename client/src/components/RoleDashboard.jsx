@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, ErrorState, LoadingSkeleton } from './ui';
+import { Button, Card, ErrorState, LoadingSkeleton, Modal, TextField } from './ui';
 
 export function RoleDashboard({
   user,
@@ -14,6 +14,48 @@ export function RoleDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actingOfferId, setActingOfferId] = useState(null);
+  const [availOpen, setAvailOpen] = useState(false);
+  const [availForm, setAvailForm] = useState({
+    day_label: '',
+    time_slot: '',
+    neighbourhood: user.neighbourhood || '',
+    note: '',
+  });
+  const [availSaving, setAvailSaving] = useState(false);
+  const [availError, setAvailError] = useState('');
+
+  async function handleShareAvailability(event) {
+    event.preventDefault();
+    setAvailError('');
+    try {
+      setAvailSaving(true);
+      const res = await fetch(`${apiBase}/caregiver/availability`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(availForm),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAvailError(payload.error || 'Could not save availability.');
+        return;
+      }
+      setAvailForm({
+        day_label: '',
+        time_slot: '',
+        neighbourhood: user.neighbourhood || '',
+        note: '',
+      });
+      setAvailOpen(false);
+      loadDashboard();
+    } catch {
+      setAvailError('Could not reach the LeafCare server.');
+    } finally {
+      setAvailSaving(false);
+    }
+  }
 
   async function loadDashboard() {
     try {
@@ -68,9 +110,9 @@ export function RoleDashboard({
       subtitle: `${user.neighbourhood} · Track your childcare exchanges, caregiver offers, and recent updates.`,
     },
     caregiver: {
-      eyebrow: 'Protected Caregiver Area',
+      eyebrow: 'Protected Caregiver Dashboard',
       title: `Hello, ${user.full_name}`,
-      subtitle: 'Browse open family requests and keep track of your active care matches.',
+      subtitle: `${user.neighbourhood} · View open parent requests, offers, your calendar preview, and recent activity.`,
     },
     admin: {
       eyebrow: 'Protected Administration Area',
@@ -93,6 +135,18 @@ export function RoleDashboard({
           {user.role === 'parent' && (
             <Button variant="primary" size="md" onClick={onCreateRequest}>
               + Post a new request
+            </Button>
+          )}
+          {user.role === 'caregiver' && (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => {
+                setAvailError('');
+                setAvailOpen(true);
+              }}
+            >
+              + Share availability
             </Button>
           )}
           <Button variant="secondary" size="sm" onClick={onBackHome}>
@@ -372,14 +426,22 @@ export function RoleDashboard({
         </>
       ) : (
         <>
-          <div className="dash-stats">
+          <div className="dash-stats dash-stats--five">
+            <div className="dash-stat-card">
+              <strong>{data.stats.totalOffers}</strong>
+              <span>Total offers</span>
+            </div>
             <div className="dash-stat-card stat-pending">
-              <strong>{data.stats.open}</strong>
-              <span>Open opportunities</span>
+              <strong>{data.stats.openRequests}</strong>
+              <span>Open requests</span>
+            </div>
+            <div className="dash-stat-card stat-pending">
+              <strong>{data.stats.pendingReplies}</strong>
+              <span>Pending replies</span>
             </div>
             <div className="dash-stat-card stat-active">
-              <strong>{data.stats.assigned}</strong>
-              <span>Accepted / Active</span>
+              <strong>{data.stats.active}</strong>
+              <span>Active exchanges</span>
             </div>
             <div className="dash-stat-card stat-completed">
               <strong>{data.stats.completed}</strong>
@@ -387,31 +449,170 @@ export function RoleDashboard({
             </div>
           </div>
 
-          <h2 className="dash-section-title">Available & active care listings</h2>
-          <div className="request-grid">
-            {data.requests.map((req) => (
-              <Card
-                key={req.id}
-                status={req.status}
-                interactive
-                onClick={() => onSelectRequest(req)}
-              >
-                <div className="card-top">
-                  <span className={`status-badge ${req.status}`}>{req.status}</span>
-                  <span className="category-tag">{req.category}</span>
+          <div className="parent-layout">
+            <div className="parent-main">
+              <div className="dash-section-header">
+                <h2 className="dash-section-title" style={{ marginBottom: 0 }}>
+                  Open requests from parents
+                </h2>
+                <span className="category-tag">
+                  {data.openRequests.length} available
+                </span>
+              </div>
+              <div className="request-grid" style={{ marginBottom: 28 }}>
+                {data.openRequests.length === 0 ? (
+                  <p className="brand-sub">No open requests right now.</p>
+                ) : (
+                  data.openRequests.map((req) => (
+                    <Card
+                      key={req.id}
+                      status={req.status}
+                      interactive
+                      onClick={() => onSelectRequest(req)}
+                    >
+                      <div className="card-top">
+                        <span className="status-badge pending">Pending</span>
+                        <span className="category-tag">{req.category}</span>
+                      </div>
+                      <h3 className="card-title">{req.title}</h3>
+                      <p className="card-summary">{req.summary}</p>
+                      <div className="meta-row">
+                        <span>{req.family_name}</span>
+                        <span>{req.schedule}</span>
+                        <span>{req.location}</span>
+                      </div>
+                    </Card>
+                  ))
+                )}
+              </div>
+
+              <h2 className="dash-section-title">Active & completed exchanges</h2>
+              <div className="request-grid">
+                {data.exchanges.map((req) => (
+                  <Card
+                    key={req.id}
+                    status={req.status}
+                    interactive
+                    onClick={() => onSelectRequest(req)}
+                  >
+                    <div className="card-top">
+                      <span className={`status-badge ${req.status}`}>{req.status}</span>
+                      <span className="category-tag">{req.category}</span>
+                    </div>
+                    <h3 className="card-title">{req.title}</h3>
+                    <p className="card-summary">{req.summary}</p>
+                    <div className="meta-row">
+                      <span>{req.family_name}</span>
+                      <span>{req.schedule}</span>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+
+            <aside className="parent-side">
+              <div className="side-panel">
+                <div className="side-panel__head">
+                  <h3>Calendar preview</h3>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setAvailOpen(true)}
+                  >
+                    + Add slot
+                  </Button>
                 </div>
-                <h3 className="card-title">{req.title}</h3>
-                <p className="card-summary">{req.summary}</p>
-                <div className="meta-row">
-                  <span>{req.family_name}</span>
-                  <span>{req.schedule}</span>
-                  <span>{req.location}</span>
+                {data.calendar.length === 0 ? (
+                  <p className="brand-sub">Share a time slot so families know when you are free.</p>
+                ) : (
+                  <div className="calendar-list">
+                    {data.calendar.map((slot) => (
+                      <div key={slot.id} className="calendar-slot">
+                        <span className="calendar-day">{slot.day_label}</span>
+                        <strong>{slot.time_slot}</strong>
+                        <span className="calendar-meta">
+                          {slot.neighbourhood}
+                          {slot.note ? ` · ${slot.note}` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="side-panel">
+                <h3>Recent activity</h3>
+                <div className="update-list">
+                  {data.recentActivity.map((item) => (
+                    <div key={item.id} className={`update-item ${item.status}`}>
+                      <strong>{item.title}</strong>
+                      <span>{item.message}</span>
+                    </div>
+                  ))}
                 </div>
-              </Card>
-            ))}
+              </div>
+            </aside>
           </div>
         </>
       )}
+
+      <Modal
+        open={availOpen}
+        title="Share your availability"
+        subtitle="Let nearby families know when you are free to help."
+        onClose={() => setAvailOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setAvailOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form="availability-form"
+              isLoading={availSaving}
+            >
+              Share slot
+            </Button>
+          </>
+        }
+      >
+        {availError && <div className="reg-alert" role="alert">{availError}</div>}
+        <form id="availability-form" className="ui-form-grid" onSubmit={handleShareAvailability}>
+          <TextField
+            id="avail-day"
+            label="Day"
+            required
+            placeholder="e.g. Fri, Jan 3"
+            value={availForm.day_label}
+            onChange={(e) => setAvailForm({ ...availForm, day_label: e.target.value })}
+          />
+          <TextField
+            id="avail-time"
+            label="Time window"
+            required
+            placeholder="e.g. 4:00 PM – 7:00 PM"
+            value={availForm.time_slot}
+            onChange={(e) => setAvailForm({ ...availForm, time_slot: e.target.value })}
+          />
+          <TextField
+            id="avail-area"
+            label="Neighbourhood"
+            full
+            required
+            value={availForm.neighbourhood}
+            onChange={(e) => setAvailForm({ ...availForm, neighbourhood: e.target.value })}
+          />
+          <TextField
+            id="avail-note"
+            label="Optional note"
+            full
+            placeholder="e.g. After-school pickup or elder companionship"
+            value={availForm.note}
+            onChange={(e) => setAvailForm({ ...availForm, note: e.target.value })}
+          />
+        </form>
+      </Modal>
     </section>
   );
 }
