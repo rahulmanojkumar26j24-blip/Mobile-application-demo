@@ -341,16 +341,73 @@ app.post('/api/auth/reset-password', (req, res) => {
 // Protected Role-Based Dashboards
 app.get('/api/dashboard/parent', requireAuth, requireRole('parent'), (req, res) => {
   const requests = db.prepare('SELECT * FROM requests ORDER BY id DESC').all();
+  const notifications = db
+    .prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 6')
+    .all();
+  const offers = db
+    .prepare(
+      `SELECT o.*, r.title AS request_title
+       FROM caregiver_offers o
+       JOIN requests r ON r.id = o.request_id
+       ORDER BY CASE WHEN o.status = 'new' THEN 0 ELSE 1 END, o.id DESC`
+    )
+    .all();
+
   return res.json({
     role: 'parent',
     user: req.user,
     stats: {
+      total: requests.length,
       pending: requests.filter((r) => r.status === 'pending').length,
-      active: requests.filter((r) => r.status === 'accepted' || r.status === 'active').length,
+      accepted: requests.filter((r) => r.status === 'accepted').length,
+      active: requests.filter((r) => r.status === 'active').length,
       completed: requests.filter((r) => r.status === 'completed').length,
     },
     requests,
+    offers,
+    recentUpdates: notifications.slice(0, 4),
+    notifications,
   });
+});
+
+// Parent accepts or declines a caregiver offer
+app.patch('/api/offers/:id', requireAuth, requireRole('parent'), (req, res) => {
+  const id = Number(req.params.id);
+  const decision = String(req.body?.status ?? '').toLowerCase();
+  if (!['accepted', 'declined'].includes(decision)) {
+    return res.status(400).json({ error: 'Decision must be accepted or declined.' });
+  }
+
+  const offer = db
+    .prepare(
+      `SELECT o.*, r.title AS request_title
+       FROM caregiver_offers o
+       JOIN requests r ON r.id = o.request_id
+       WHERE o.id = ?`
+    )
+    .get(id);
+
+  if (!offer) {
+    return res.status(404).json({ error: 'Offer not found.' });
+  }
+
+  db.prepare('UPDATE caregiver_offers SET status = ? WHERE id = ?').run(decision, id);
+
+  if (decision === 'accepted') {
+    db.prepare("UPDATE requests SET status = 'accepted' WHERE id = ?").run(offer.request_id);
+  }
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, ?, 0)`
+  ).run(
+    decision === 'accepted' ? 'Caregiver offer accepted' : 'Caregiver offer declined',
+    `${offer.caregiver_name} · ${offer.request_title}`,
+    decision === 'accepted' ? 'accepted' : 'cancelled'
+  );
+
+  const updated = db.prepare('SELECT * FROM caregiver_offers WHERE id = ?').get(id);
+  return res.json(updated);
 });
 
 app.get('/api/dashboard/caregiver', requireAuth, requireRole('caregiver'), (req, res) => {

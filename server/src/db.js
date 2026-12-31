@@ -124,6 +124,18 @@ export function initDatabase() {
       is_read INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS caregiver_offers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+      caregiver_name TEXT NOT NULL,
+      neighbourhood TEXT NOT NULL,
+      message TEXT NOT NULL,
+      availability TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'accepted', 'declined')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Seed demo accounts for each role if missing
@@ -231,6 +243,31 @@ export function initDatabase() {
       'Weekend grocery run & meal prep is confirmed for Saturday.',
       'accepted'
     );
+  }
+
+  const offerCount = db.prepare('SELECT COUNT(*) AS count FROM caregiver_offers').get();
+  if (offerCount.count === 0) {
+    const firstReq = db.prepare('SELECT id FROM requests ORDER BY id ASC LIMIT 1').get();
+    if (firstReq) {
+      const insertOffer = db.prepare(`
+        INSERT INTO caregiver_offers (request_id, caregiver_name, neighbourhood, message, availability, status)
+        VALUES (?, ?, ?, ?, ?, 'new')
+      `);
+      insertOffer.run(
+        firstReq.id,
+        'Rohan Verma',
+        'Maple Street',
+        'Happy to help with after-school pickup and math homework. I can share two neighborhood family references.',
+        'Today, 3:15 PM – 6:15 PM'
+      );
+      insertOffer.run(
+        firstReq.id,
+        'Kavya Iyer',
+        'Greenwood Lane',
+        'Experienced with ages 6–10 and available for a short video call before we meet.',
+        'Weekdays, 3:30 PM – 6:00 PM'
+      );
+    }
   }
 }
 
