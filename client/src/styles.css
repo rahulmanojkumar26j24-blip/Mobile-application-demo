@@ -2298,3 +2298,58 @@ a.brand {
   font-size: 0.88rem;
   color: var(--charcoal);
 }
+
+/* ==========================================================================
+   Explore Opportunities Toolbar, Actions & Load More
+   ========================================================================== */
+.opp-toolbar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.opp-search,
+.opp-select,
+.opp-date {
+  background: var(--surface);
+}
+
+.opp-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.opp-count-label {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.opp-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.opp-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+@media (min-width: 640px) {
+  .opp-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 1024px) {
+  .opp-toolbar {
+    grid-template-columns: 1.8fr 1fr 0.95fr 0.95fr;
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal.jsx';
 import { CommunityDirectory } from './components/CommunityDirectory.jsx';
+import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
 import { RequestFormModal } from './components/RequestFormModal.jsx';
@@ -217,6 +218,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
+  const [oppRefreshKey, setOppRefreshKey] = useState(0);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -377,6 +379,7 @@ export default function App() {
       const updated = await res.json();
       setSelectedRequest((prev) => (prev?.id === id ? updated : prev));
       showToast(`Status updated to ${newStatus}.`);
+      setOppRefreshKey((k) => k + 1);
       loadAll(activeFilter);
     } catch (err) {
       showToast(err.message, 'error');
@@ -401,6 +404,7 @@ export default function App() {
       setConfirmDelete(false);
       setSelectedRequest(null);
       showToast('Request removed.');
+      setOppRefreshKey((k) => k + 1);
       loadAll(activeFilter);
     } catch (err) {
       showToast(err.message, 'error');
@@ -680,100 +684,21 @@ export default function App() {
           </div>
         </section>
 
-        {/* Opportunities / Live Listings */}
-        <section id="opportunities" className="page-section">
-          <div className="section-header-row">
-            <div className="section-heading" style={{ marginBottom: 0 }}>
-              <span className="eyebrow">Opportunities</span>
-              <h2>Current family listings</h2>
-              <p>
-                Filter by status or click any card to view details and update its
-                progress.
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => {
-                setFieldErrors({});
-                setCreateOpen(true);
-              }}
-            >
-              + New request
-            </Button>
-          </div>
-
-          <div className="filters" role="tablist" aria-label="Filter requests by status">
-            {FILTERS.map((filter) => (
-              <button
-                key={filter.key}
-                type="button"
-                role="tab"
-                aria-selected={activeFilter === filter.key}
-                className={`filter-chip ${activeFilter === filter.key ? 'active' : ''}`}
-                onClick={() => setActiveFilter(filter.key)}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-
-          {loading ? (
-            <LoadingSkeleton count={4} />
-          ) : error ? (
-            <ErrorState
-              message={error}
-              action={
-                <Button variant="secondary" onClick={() => loadAll(activeFilter)}>
-                  Try again
-                </Button>
-              }
-            />
-          ) : requests.length === 0 ? (
-            <EmptyState
-              title="No requests in this view"
-              message="Try switching to another filter or post a new request so nearby families can help."
-              action={
-                activeFilter !== 'all' ? (
-                  <Button variant="secondary" onClick={() => setActiveFilter('all')}>
-                    Show all requests
-                  </Button>
-                ) : (
-                  <Button variant="primary" onClick={() => setCreateOpen(true)}>
-                    Post first request
-                  </Button>
-                )
-              }
-            />
-          ) : (
-            <div className="request-grid">
-              {requests.map((request) => (
-                <Card
-                  key={request.id}
-                  status={request.status}
-                  interactive
-                  onClick={() => setSelectedRequest(request)}
-                >
-                  <div className="card-top">
-                    <div className="badge-row">
-                      <span className={`status-badge ${request.status}`}>
-                        {request.status}
-                      </span>
-                      <span className="category-tag">{request.category}</span>
-                    </div>
-                  </div>
-                  <h3 className="card-title">{request.title}</h3>
-                  <p className="card-summary">{request.summary}</p>
-                  <div className="meta-row">
-                    <span>{request.family_name}</span>
-                    <span>{request.schedule}</span>
-                    <span>{request.location}</span>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+        {/* Explore Opportunities (search, sort, filter, paginate, respond) */}
+        <ExploreOpportunities
+          apiBase={API_BASE}
+          refreshKey={oppRefreshKey}
+          currentUser={currentUser}
+          token={sessionToken}
+          onCreateRequest={() => {
+            setFieldErrors({});
+            setEditingRequest(null);
+            setCreateOpen(true);
+          }}
+          onSelectRequest={(req) => setSelectedRequest(req)}
+          onOpenAuth={() => setAuthOpen(true)}
+          onNotify={showToast}
+        />
 
         {/* Community Directory (public profiles with private contact hidden) */}
         <CommunityDirectory
@@ -874,6 +799,7 @@ export default function App() {
         }}
         onSaved={(_saved, isEdit) => {
           showToast(isEdit ? 'Childcare request updated.' : 'Childcare request posted!');
+          setOppRefreshKey((k) => k + 1);
           loadAll(activeFilter);
         }}
       />

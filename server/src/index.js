@@ -820,6 +820,130 @@ app.get('/api/directory', (req, res) => {
   return res.json({ members, neighbourhoods });
 });
 
+// Explore Opportunities: search, sort, filter (date, location, status), and paginate
+app.get('/api/opportunities', (req, res) => {
+  const query = String(req.query.q ?? '').trim().toLowerCase();
+  const statusParam = String(req.query.status ?? 'all').trim().toLowerCase();
+  const locationParam = String(req.query.location ?? 'all').trim().toLowerCase();
+  const dateParam = String(req.query.date ?? '').trim();
+  const sortParam = String(req.query.sort ?? 'newest').trim().toLowerCase();
+  const limit = Math.min(Math.max(Number(req.query.limit) || 4, 1), 50);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+  const clauses = [];
+  const params = [];
+
+  if (statusParam && statusParam !== 'all') {
+    const requested = statusParam.split(',').map((s) => s.trim()).filter((s) => VALID_STATUSES.includes(s));
+    if (requested.length === 0) {
+      return res.json({ items: [], total: 0, hasMore: false, locations: [] });
+    }
+    const placeholders = requested.map(() => '?').join(', ');
+    clauses.push(`status IN (${placeholders})`);
+    params.push(...requested);
+  }
+
+  if (locationParam && locationParam !== 'all') {
+    clauses.push('LOWER(location) = ?');
+    params.push(locationParam);
+  }
+
+  if (dateParam) {
+    clauses.push('(request_date = ? OR LOWER(schedule) LIKE ?)');
+    params.push(dateParam, `%${dateParam.toLowerCase()}%`);
+  }
+
+  if (query) {
+    clauses.push(
+      `(LOWER(title) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(family_name) LIKE ? OR LOWER(location) LIKE ? OR LOWER(category) LIKE ? OR LOWER(age_range) LIKE ? OR LOWER(special_notes) LIKE ?)`
+    );
+    const like = `%${query}%`;
+    params.push(like, like, like, like, like, like, like);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const orderBy =
+    sortParam === 'oldest'
+      ? 'id ASC'
+      : sortParam === 'date_asc'
+        ? "CASE WHEN request_date = '' THEN 1 ELSE 0 END ASC, request_date ASC, id DESC"
+        : sortParam === 'children_desc'
+          ? 'num_children DESC, id DESC'
+          : 'id DESC';
+
+  const total = db
+    .prepare(`SELECT COUNT(*) AS count FROM requests ${whereSql}`)
+    .get(...params).count;
+
+  const items = db
+    .prepare(
+      `SELECT * FROM requests ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
+    )
+    .all(...params, limit, offset);
+
+  const locations = db
+    .prepare('SELECT DISTINCT location FROM requests ORDER BY location ASC')
+    .all()
+    .map((r) => r.location)
+    .filter(Boolean);
+
+  return res.json({
+    items,
+    total,
+    hasMore: offset + items.length < total,
+    locations,
+  });
+});
+
+// Respond to a parent's childcare request (creates a caregiver offer + notification)
+app.post('/api/requests/:id/respond', requireAuth, (req, res) => {
+  const requestId = Number(req.params.id);
+  const requestRow = db.prepare('SELECT * FROM requests WHERE id = ?').get(requestId);
+  if (!requestRow) {
+    return res.status(404).json({ error: 'Childcare request not found.' });
+  }
+
+  if (requestRow.owner_id === req.user.id) {
+    return res.status(400).json({ error: 'You cannot respond to your own request.' });
+  }
+
+  const message = String(req.body?.message ?? '').trim();
+  const availability = String(req.body?.availability ?? '').trim();
+
+  if (message.length < 8) {
+    return res.status(400).json({ error: 'Please include a short message (at least 8 characters).' });
+  }
+  if (!availability) {
+    return res.status(400).json({ error: 'Please share when you are available.' });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO caregiver_offers (request_id, caregiver_name, neighbourhood, message, availability, status)
+       VALUES (?, ?, ?, ?, ?, 'new')`
+    )
+    .run(
+      requestId,
+      req.user.full_name,
+      req.user.neighbourhood || 'Local member',
+      message,
+      availability
+    );
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, 'pending', 0)`
+  ).run(
+    'New offer received',
+    `${req.user.full_name} responded to "${requestRow.title}"`
+  );
+
+  const created = db
+    .prepare('SELECT * FROM caregiver_offers WHERE id = ?')
+    .get(Number(info.lastInsertRowid));
+  return res.status(201).json(created);
+});
+
 // List requests (with optional ?status= filter)
 app.get('/api/requests', (req, res) => {
   const { status } = req.query;
