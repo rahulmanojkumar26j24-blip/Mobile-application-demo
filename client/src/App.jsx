@@ -7,9 +7,11 @@ import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
 import { MessagesPage } from './components/MessagesPage.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
+import { ReportModal } from './components/ReportModal.jsx';
 import { RequestDetailsPage } from './components/RequestDetailsPage.jsx';
 import { RequestFormModal } from './components/RequestFormModal.jsx';
 import { RoleDashboard } from './components/RoleDashboard.jsx';
+import { SafetyPrivacyPage } from './components/SafetyPrivacyPage.jsx';
 import {
   Button,
   Card,
@@ -216,6 +218,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [view, setView] = useState('landing'); // 'landing' | 'dashboard' | 'request-details' | 'messages' | 'calendar'
   const [calendarCaregiverId, setCalendarCaregiverId] = useState(null);
+  const [reportTarget, setReportTarget] = useState(null);
   const [activeRequestId, setActiveRequestId] = useState(null);
   const [previousView, setPreviousView] = useState('landing');
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -519,6 +522,17 @@ export default function App() {
                 {link.label}
               </a>
             ))}
+            <button
+              type="button"
+              className="nav-link"
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
+              onClick={() => {
+                if (view !== 'safety') setPreviousView(view);
+                setView('safety');
+              }}
+            >
+              Safety
+            </button>
           </nav>
 
           <div className="nav-right">
@@ -715,7 +729,16 @@ export default function App() {
         )}
       </header>
 
-      {view === 'calendar' && calendarCaregiverId && sessionToken ? (
+      {view === 'safety' ? (
+        <SafetyPrivacyPage
+          apiBase={API_BASE}
+          currentUser={currentUser}
+          token={sessionToken}
+          onBack={() => setView(previousView || 'landing')}
+          onOpenAuth={() => setAuthOpen(true)}
+          onNotify={showToast}
+        />
+      ) : view === 'calendar' && calendarCaregiverId && sessionToken ? (
         <AvailabilityCalendar
           caregiverId={calendarCaregiverId}
           apiBase={API_BASE}
@@ -756,11 +779,13 @@ export default function App() {
           }}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onReportRequest={(target) => setReportTarget(target)}
           onViewCalendar={(id) => {
             setPreviousView(view);
             setCalendarCaregiverId(id);
             setView('calendar');
           }}
+          onReportProfile={(target) => setReportTarget(target)}
         />
       ) : view === 'dashboard' && currentUser && sessionToken ? (
         <RoleDashboard
@@ -893,11 +918,13 @@ export default function App() {
           onSelectRequest={openRequestPage}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onReportRequest={(target) => setReportTarget(target)}
           onViewCalendar={(id) => {
             setPreviousView(view);
             setCalendarCaregiverId(id);
             setView('calendar');
           }}
+          onReportProfile={(target) => setReportTarget(target)}
         />
 
         {/* Explore Caregivers (post, edit, remove offers of help) */}
@@ -908,11 +935,13 @@ export default function App() {
           refreshKey={currentUser?.id || 0}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onReportRequest={(target) => setReportTarget(target)}
           onViewCalendar={(id) => {
             setPreviousView(view);
             setCalendarCaregiverId(id);
             setView('calendar');
           }}
+          onReportProfile={(target) => setReportTarget(target)}
         />
 
         {/* Community Directory (public profiles with private contact hidden) */}
@@ -923,11 +952,13 @@ export default function App() {
           token={sessionToken}
           onOpenAuth={() => setAuthOpen(true)}
           onNotify={showToast}
+          onReportRequest={(target) => setReportTarget(target)}
           onViewCalendar={(id) => {
             setPreviousView(view);
             setCalendarCaregiverId(id);
             setView('calendar');
           }}
+          onReportProfile={(target) => setReportTarget(target)}
         />
 
         {/* Testimonials */}
@@ -1179,6 +1210,18 @@ export default function App() {
         onUpdated={(updatedUser) => {
           setCurrentUser(updatedUser);
           showToast('Your profile has been saved.');
+        }}
+      />
+
+      <ReportModal
+        open={Boolean(reportTarget)}
+        target={reportTarget}
+        token={sessionToken}
+        apiBase={API_BASE}
+        onClose={() => setReportTarget(null)}
+        onReported={(msg) => {
+          showToast(msg);
+          setOppRefreshKey((k) => k + 1);
         }}
       />
 

@@ -53,6 +53,7 @@ export function RequestDetailsPage({
   onStatusUpdated,
   onOpenAuth,
   onNotify,
+  onReportRequest,
 }) {
   const [request, setRequest] = useState(null);
   const [parentSummary, setParentSummary] = useState(null);
@@ -773,6 +774,20 @@ export function RequestDetailsPage({
                   )}
                   <Button variant="secondary" fullWidth onClick={onBack}>
                     Browse more requests
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    fullWidth
+                    onClick={() =>
+                      onReportRequest?.({
+                        type: 'request',
+                        id: request.id,
+                        label: request.title,
+                      })
+                    }
+                  >
+                    Report suspicious request
                   </Button>
                 </div>
               )}

@@ -92,6 +92,9 @@ function ensureUsersSupportsAdminRole() {
     ['availability', "TEXT NOT NULL DEFAULT ''"],
     ['account_status', "TEXT NOT NULL DEFAULT 'active'"],
     ['verification_status', "TEXT NOT NULL DEFAULT 'self-reported'"],
+    ['show_in_directory', 'INTEGER NOT NULL DEFAULT 1'],
+    ['share_contact_consent', 'INTEGER NOT NULL DEFAULT 0'],
+    ['allow_messages_from', "TEXT NOT NULL DEFAULT 'connected'"],
   ];
   for (const [colName, colDef] of extraColumns) {
     if (!columns.includes(colName)) {
@@ -225,6 +228,28 @@ export function initDatabase() {
       target_label TEXT NOT NULL,
       note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reporter_name TEXT NOT NULL,
+      target_type TEXT NOT NULL CHECK (target_type IN ('profile', 'request')),
+      target_id INTEGER NOT NULL,
+      target_label TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'dismissed')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS blocked_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (blocker_id, blocked_id),
+      CHECK (blocker_id != blocked_id)
     );
   `);
 

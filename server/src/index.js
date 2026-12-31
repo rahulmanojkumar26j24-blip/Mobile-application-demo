@@ -605,6 +605,7 @@ app.get('/api/caregiver-offers', (req, res) => {
   const offers = db
     .prepare(
       `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo,
+              u.verification_status AS verification_status,
               ROUND((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.reviewee_id = o.user_id), 1) AS average_rating,
               (SELECT COUNT(*) FROM reviews rv WHERE rv.reviewee_id = o.user_id) AS review_count
        FROM caregiver_help_offers o
@@ -1415,6 +1416,7 @@ function getEligibleChatPartnerIds(userId) {
 
 function canMessageUser(userAId, userBId) {
   if (!userAId || !userBId || userAId === userBId) return false;
+  if (isBlockedBetween(userAId, userBId)) return false;
   return getEligibleChatPartnerIds(userAId).includes(userBId);
 }
 
@@ -1530,6 +1532,153 @@ app.post('/api/messages/:otherUserId', requireAuth, (req, res) => {
   return res.status(201).json(created);
 });
 
+// ==========================================================================
+// Safety & Privacy API (settings, contact consent, reporting, user blocking)
+// ==========================================================================
+function isBlockedBetween(userAId, userBId) {
+  if (!userAId || !userBId) return false;
+  const row = db
+    .prepare(
+      `SELECT id FROM blocked_users
+       WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`
+    )
+    .get(userAId, userBId, userBId, userAId);
+  return Boolean(row);
+}
+
+app.get('/api/privacy', requireAuth, (req, res) => {
+  const row = db
+    .prepare(
+      'SELECT show_in_directory, share_contact_consent, allow_messages_from FROM users WHERE id = ?'
+    )
+    .get(req.user.id);
+  return res.json({
+    show_in_directory: Boolean(row?.show_in_directory ?? 1),
+    share_contact_consent: Boolean(row?.share_contact_consent ?? 0),
+    allow_messages_from: row?.allow_messages_from || 'connected',
+  });
+});
+
+app.put('/api/privacy', requireAuth, (req, res) => {
+  const showInDir = req.body?.show_in_directory ? 1 : 0;
+  const shareConsent = req.body?.share_contact_consent ? 1 : 0;
+  const allowMsgs = ['connected', 'exchange_only'].includes(req.body?.allow_messages_from)
+    ? req.body.allow_messages_from
+    : 'connected';
+
+  db.prepare(
+    `UPDATE users
+     SET show_in_directory = ?, share_contact_consent = ?, allow_messages_from = ?
+     WHERE id = ?`
+  ).run(showInDir, shareConsent, allowMsgs, req.user.id);
+
+  return res.json({
+    message: 'Privacy settings saved.',
+    show_in_directory: Boolean(showInDir),
+    share_contact_consent: Boolean(shareConsent),
+    allow_messages_from: allowMsgs,
+  });
+});
+
+app.post('/api/reports', requireAuth, (req, res) => {
+  const targetType = String(req.body?.target_type ?? '').trim().toLowerCase();
+  const targetId = Number(req.body?.target_id);
+  const reason = String(req.body?.reason ?? '').trim();
+  const details = String(req.body?.details ?? '').trim();
+
+  if (!['profile', 'request'].includes(targetType) || !Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Please specify a valid profile or request to report.' });
+  }
+  if (!reason) {
+    return res.status(400).json({ error: 'Please select a reason for your report.' });
+  }
+
+  let targetLabel = '';
+  if (targetType === 'profile') {
+    const userRow = db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(targetId);
+    if (!userRow) return res.status(404).json({ error: 'Profile not found.' });
+    if (userRow.id === req.user.id) {
+      return res.status(400).json({ error: 'You cannot report your own profile.' });
+    }
+    targetLabel = userRow.full_name;
+  } else {
+    const reqRow = db.prepare('SELECT id, title FROM requests WHERE id = ?').get(targetId);
+    if (!reqRow) return res.status(404).json({ error: 'Request not found.' });
+    targetLabel = reqRow.title;
+    db.prepare("UPDATE requests SET status = 'reported', updated_at = datetime('now') WHERE id = ?").run(targetId);
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO reports (reporter_id, reporter_name, target_type, target_id, target_label, reason, details)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(req.user.id, req.user.full_name, targetType, targetId, targetLabel, reason, details);
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read, category)
+     VALUES (?, ?, 'reported', 0, 'status')`
+  ).run(`New ${targetType} report`, `${targetLabel} · ${reason}`);
+
+  return res.status(201).json({
+    id: Number(info.lastInsertRowid),
+    message: 'Thank you. Your report has been submitted for administrator review.',
+  });
+});
+
+app.get('/api/blocks', requireAuth, (req, res) => {
+  const blocked = db
+    .prepare(
+      `SELECT b.id, b.blocked_id, b.created_at, u.full_name, u.role, u.neighbourhood
+       FROM blocked_users b
+       JOIN users u ON u.id = b.blocked_id
+       WHERE b.blocker_id = ?
+       ORDER BY b.id DESC`
+    )
+    .all(req.user.id);
+  return res.json({ blocked });
+});
+
+app.post('/api/blocks', requireAuth, (req, res) => {
+  const blockedId = Number(req.body?.blocked_id);
+  if (!Number.isInteger(blockedId) || blockedId <= 0) {
+    return res.status(400).json({ error: 'Please specify a valid user to block.' });
+  }
+  if (blockedId === req.user.id) {
+    return res.status(400).json({ error: 'You cannot block yourself.' });
+  }
+  const target = db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(blockedId);
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+
+  const exists = db
+    .prepare('SELECT id FROM blocked_users WHERE blocker_id = ? AND blocked_id = ?')
+    .get(req.user.id, blockedId);
+  if (exists) {
+    return res.status(409).json({ error: 'This user is already blocked.' });
+  }
+
+  db.prepare('INSERT INTO blocked_users (blocker_id, blocked_id) VALUES (?, ?)').run(
+    req.user.id,
+    blockedId
+  );
+  // Remove any active connection between blocked users
+  db.prepare(
+    `DELETE FROM connections
+     WHERE (requester_id = ? AND recipient_id = ?) OR (requester_id = ? AND recipient_id = ?)`
+  ).run(req.user.id, blockedId, blockedId, req.user.id);
+
+  return res.status(201).json({ message: `${target.full_name} has been blocked.`, blocked_id: blockedId });
+});
+
+app.delete('/api/blocks/:blockedId', requireAuth, (req, res) => {
+  const blockedId = Number(req.params.blockedId);
+  db.prepare('DELETE FROM blocked_users WHERE blocker_id = ? AND blocked_id = ?').run(
+    req.user.id,
+    blockedId
+  );
+  return res.json({ message: 'User unblocked.' });
+});
+
 // Public Community Directory (hides private email, phone, and password fields)
 app.get('/api/directory', (req, res) => {
   const roleFilter = String(req.query.role ?? 'all').trim().toLowerCase();
@@ -1557,20 +1706,34 @@ app.get('/api/directory', (req, res) => {
     params.push(like, like, like, like, like, like);
   }
 
+  const viewer = getOptionalUser(req);
+  const blockedIds = viewer
+    ? db
+        .prepare(
+          'SELECT blocked_id AS other_id FROM blocked_users WHERE blocker_id = ? UNION SELECT blocker_id AS other_id FROM blocked_users WHERE blocked_id = ?'
+        )
+        .all(viewer.id, viewer.id)
+        .map((r) => r.other_id)
+    : [];
+
+  if (blockedIds.length > 0) {
+    clauses.push(`id NOT IN (${blockedIds.map(() => '?').join(', ')})`);
+    params.push(...blockedIds);
+  }
+  clauses.push('COALESCE(show_in_directory, 1) = 1');
+  clauses.push("COALESCE(account_status, 'active') = 'active'");
+
   const members = db
     .prepare(
       `SELECT id, full_name, neighbourhood, role, photo_data, bio, experience, skills, availability, created_at,
+              COALESCE(verification_status, 'self-reported') AS verification_status,
               ROUND((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.reviewee_id = users.id), 1) AS average_rating,
               (SELECT COUNT(*) FROM reviews rv WHERE rv.reviewee_id = users.id) AS review_count
        FROM users
        WHERE ${clauses.join(' AND ')}
        ORDER BY id DESC`
     )
-    .all(...params)
-    .map((m) => ({
-      ...m,
-      verification_status: 'self-reported',
-    }));
+    .all(...params);
 
   const neighbourhoods = db
     .prepare(

@@ -272,7 +272,17 @@ export function ExploreCaregivers({
                           ★ {Number(offer.average_rating).toFixed(1)} ({offer.review_count})
                         </span>
                       )}
-                      <span className="dir-verify-pill">Not background-checked</span>
+                      <span
+                        className={`dir-verify-pill ${
+                          offer.verification_status === 'verified' ? 'verify-badge--verified' : ''
+                        }`}
+                      >
+                        {offer.verification_status === 'verified'
+                          ? '✓ Verified'
+                          : offer.verification_status === 'pending'
+                            ? 'Pending check'
+                            : 'Not background-checked'}
+                      </span>
                     </div>
                   </div>
                 </div>

@@ -9,6 +9,7 @@ export function CommunityDirectory({
   onOpenAuth = null,
   onNotify = null,
   onViewCalendar = null,
+  onReportProfile = null,
 }) {
   const [members, setMembers] = useState([]);
   const [neighbourhoods, setNeighbourhoods] = useState([]);
@@ -146,6 +147,28 @@ export function CommunityDirectory({
     } finally {
       setActingUserId(null);
     }
+  }
+
+  async function handleBlockUser(member) {
+    if (!currentUser || !token) {
+      onOpenAuth?.();
+      return;
+    }
+    const res = await fetch(`${apiBase}/blocks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ blocked_id: member.id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      onNotify?.(data.error || 'Could not block user.', 'error');
+      return;
+    }
+    setMembers((prev) => prev.filter((m) => m.id !== member.id));
+    onNotify?.(data.message || `${member.full_name} blocked.`);
   }
 
   function renderConnectionControls(member) {
@@ -368,10 +391,16 @@ export function CommunityDirectory({
                           ★ {Number(member.average_rating).toFixed(1)} ({member.review_count})
                         </span>
                       )}
-                      <span className="dir-verify-pill">
-                        {member.verification_status === 'self-reported'
-                          ? 'Not background-checked'
-                          : member.verification_status}
+                      <span
+                        className={`dir-verify-pill ${
+                          member.verification_status === 'verified' ? 'verify-badge--verified' : ''
+                        }`}
+                      >
+                        {member.verification_status === 'verified'
+                          ? '✓ Verified'
+                          : member.verification_status === 'pending'
+                            ? 'Pending check'
+                            : 'Not background-checked'}
                       </span>
                     </div>
                   </div>
@@ -403,6 +432,31 @@ export function CommunityDirectory({
                 </div>
 
                 <div className="dir-actions">{renderConnectionControls(member)}</div>
+
+                {currentUser && currentUser.id !== member.id && (
+                  <div className="dir-safety-row">
+                    <button
+                      type="button"
+                      className="dir-safety-link"
+                      onClick={() =>
+                        onReportProfile?.({
+                          type: 'profile',
+                          id: member.id,
+                          label: member.full_name,
+                        })
+                      }
+                    >
+                      Report profile
+                    </button>
+                    <button
+                      type="button"
+                      className="dir-safety-link danger"
+                      onClick={() => handleBlockUser(member)}
+                    >
+                      Block
+                    </button>
+                  </div>
+                )}
 
                 <div className="dir-privacy-note">
                   Contact details hidden for privacy
