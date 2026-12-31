@@ -1,14 +1,44 @@
 import { useEffect, useState } from 'react';
 import { Button, Card, EmptyState, ErrorState, LoadingSkeleton } from './ui';
 
-export function CommunityDirectory({ apiBase, refreshKey = 0 }) {
+export function CommunityDirectory({
+  apiBase,
+  refreshKey = 0,
+  currentUser = null,
+  token = '',
+  onOpenAuth = null,
+  onNotify = null,
+}) {
   const [members, setMembers] = useState([]);
   const [neighbourhoods, setNeighbourhoods] = useState([]);
+  const [connectionsByUserId, setConnectionsByUserId] = useState({});
   const [role, setRole] = useState('all');
   const [neighbourhood, setNeighbourhood] = useState('all');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [actingUserId, setActingUserId] = useState(null);
   const [error, setError] = useState('');
+
+  async function loadConnections() {
+    if (!token || !currentUser) {
+      setConnectionsByUserId({});
+      return;
+    }
+    try {
+      const res = await fetch(`${apiBase}/connections`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const map = {};
+      for (const conn of data.connections || []) {
+        map[conn.other_user.id] = conn;
+      }
+      setConnectionsByUserId(map);
+    } catch {
+      // Non-fatal
+    }
+  }
 
   async function loadDirectory() {
     try {
@@ -36,10 +66,185 @@ export function CommunityDirectory({ apiBase, refreshKey = 0 }) {
     return () => window.clearTimeout(timer);
   }, [role, neighbourhood, query, refreshKey]);
 
+  useEffect(() => {
+    loadConnections();
+  }, [token, currentUser?.id, refreshKey]);
+
   function clearFilters() {
     setRole('all');
     setNeighbourhood('all');
     setQuery('');
+  }
+
+  async function handleSendRequest(memberId) {
+    try {
+      setActingUserId(memberId);
+      const res = await fetch(`${apiBase}/connections`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ recipient_id: memberId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify?.(data.error || 'Could not send connection request.', 'error');
+        return;
+      }
+      onNotify?.('Connection request sent.');
+      loadConnections();
+    } catch {
+      onNotify?.('Could not reach the LeafCare server.', 'error');
+    } finally {
+      setActingUserId(null);
+    }
+  }
+
+  async function handleRespond(memberId, connId, action) {
+    try {
+      setActingUserId(memberId);
+      const res = await fetch(`${apiBase}/connections/${connId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify?.(data.error || 'Could not update request.', 'error');
+        return;
+      }
+      onNotify?.(action === 'accept' ? 'Connection accepted!' : 'Connection rejected.');
+      loadConnections();
+    } catch {
+      onNotify?.('Could not reach the LeafCare server.', 'error');
+    } finally {
+      setActingUserId(null);
+    }
+  }
+
+  async function handleDelete(memberId, connId, label) {
+    try {
+      setActingUserId(memberId);
+      const res = await fetch(`${apiBase}/connections/${connId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify?.(data.error || 'Could not remove connection.', 'error');
+        return;
+      }
+      onNotify?.(label);
+      loadConnections();
+    } catch {
+      onNotify?.('Could not reach the LeafCare server.', 'error');
+    } finally {
+      setActingUserId(null);
+    }
+  }
+
+  function renderConnectionControls(member) {
+    if (!currentUser) {
+      return (
+        <Button variant="secondary" size="sm" onClick={() => onOpenAuth?.()}>
+          Sign in to connect
+        </Button>
+      );
+    }
+
+    if (currentUser.id === member.id) {
+      return <span className="dir-self-pill">This is you</span>;
+    }
+
+    const conn = connectionsByUserId[member.id];
+    const busy = actingUserId === member.id;
+
+    if (!conn) {
+      return (
+        <Button
+          variant="primary"
+          size="sm"
+          isLoading={busy}
+          onClick={() => handleSendRequest(member.id)}
+        >
+          Connect
+        </Button>
+      );
+    }
+
+    if (conn.status === 'pending' && conn.direction === 'outgoing') {
+      return (
+        <div className="dir-conn-row">
+          <span className="status-badge pending">Request sent</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            isLoading={busy}
+            onClick={() => handleDelete(member.id, conn.id, 'Connection request cancelled.')}
+          >
+            Cancel
+          </Button>
+        </div>
+      );
+    }
+
+    if (conn.status === 'pending' && conn.direction === 'incoming') {
+      return (
+        <div className="dir-conn-row">
+          <span className="status-badge pending">Needs reply</span>
+          <Button
+            variant="primary"
+            size="sm"
+            isLoading={busy}
+            onClick={() => handleRespond(member.id, conn.id, 'accept')}
+          >
+            Accept
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => handleRespond(member.id, conn.id, 'reject')}
+          >
+            Reject
+          </Button>
+        </div>
+      );
+    }
+
+    if (conn.status === 'accepted') {
+      return (
+        <div className="dir-conn-row">
+          <span className="status-badge accepted">Connected</span>
+          <Button
+            variant="danger"
+            size="sm"
+            isLoading={busy}
+            onClick={() => handleDelete(member.id, conn.id, 'Connection removed.')}
+          >
+            Remove
+          </Button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="dir-conn-row">
+        <span className="status-badge cancelled">Declined</span>
+        <Button
+          variant="secondary"
+          size="sm"
+          isLoading={busy}
+          onClick={() => handleSendRequest(member.id)}
+        >
+          Connect again
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -48,8 +253,8 @@ export function CommunityDirectory({ apiBase, refreshKey = 0 }) {
         <span className="eyebrow">Community Directory</span>
         <h2>Meet registered parents & caregivers</h2>
         <p>
-          Browse public profiles by neighbourhood, role, or skills. Private contact
-          details like email and phone number are always kept hidden.
+          Browse public profiles by neighbourhood, role, or skills, and send
+          connection requests. Private email and phone details stay hidden.
         </p>
       </div>
 
@@ -181,6 +386,8 @@ export function CommunityDirectory({ apiBase, refreshKey = 0 }) {
                     </div>
                   )}
                 </div>
+
+                <div className="dir-actions">{renderConnectionControls(member)}</div>
 
                 <div className="dir-privacy-note">
                   Contact details hidden for privacy

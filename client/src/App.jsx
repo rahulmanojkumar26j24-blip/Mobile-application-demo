@@ -767,6 +767,10 @@ export default function App() {
         <CommunityDirectory
           apiBase={API_BASE}
           refreshKey={currentUser?.id || 0}
+          currentUser={currentUser}
+          token={sessionToken}
+          onOpenAuth={() => setAuthOpen(true)}
+          onNotify={showToast}
         />
 
         {/* Testimonials */}

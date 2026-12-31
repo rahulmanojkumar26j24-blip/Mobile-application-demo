@@ -620,6 +620,156 @@ app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) =>
   });
 });
 
+// ==========================================================================
+// Member Connections API (send, accept, reject, cancel, remove)
+// ==========================================================================
+app.get('/api/connections', requireAuth, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.requester_id, c.recipient_id, c.status, c.created_at, c.updated_at,
+              u.id AS other_id, u.full_name AS other_name, u.role AS other_role,
+              u.neighbourhood AS other_neighbourhood, u.photo_data AS other_photo
+       FROM connections c
+       JOIN users u
+         ON u.id = CASE WHEN c.requester_id = ? THEN c.recipient_id ELSE c.requester_id END
+       WHERE c.requester_id = ? OR c.recipient_id = ?
+       ORDER BY c.updated_at DESC, c.id DESC`
+    )
+    .all(req.user.id, req.user.id, req.user.id)
+    .map((row) => ({
+      id: row.id,
+      status: row.status,
+      direction: row.requester_id === req.user.id ? 'outgoing' : 'incoming',
+      requester_id: row.requester_id,
+      recipient_id: row.recipient_id,
+      other_user: {
+        id: row.other_id,
+        full_name: row.other_name,
+        role: row.other_role,
+        neighbourhood: row.other_neighbourhood,
+        photo_data: row.other_photo || null,
+      },
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
+
+  return res.json({ connections: rows });
+});
+
+app.post('/api/connections', requireAuth, (req, res) => {
+  const recipientId = Number(req.body?.recipient_id);
+  if (!Number.isInteger(recipientId) || recipientId <= 0) {
+    return res.status(400).json({ error: 'Please select a valid member.' });
+  }
+
+  // Prevent connecting with yourself
+  if (recipientId === req.user.id) {
+    return res.status(400).json({ error: 'You cannot send a connection request to yourself.' });
+  }
+
+  const recipient = db
+    .prepare('SELECT id, full_name, role, neighbourhood, photo_data FROM users WHERE id = ?')
+    .get(recipientId);
+  if (!recipient) {
+    return res.status(404).json({ error: 'Member not found.' });
+  }
+
+  // Block duplicates in either direction when pending or accepted
+  const existing = db
+    .prepare(
+      `SELECT id, status FROM connections
+       WHERE ((requester_id = ? AND recipient_id = ?) OR (requester_id = ? AND recipient_id = ?))
+         AND status IN ('pending', 'accepted')`
+    )
+    .get(req.user.id, recipientId, recipientId, req.user.id);
+
+  if (existing) {
+    return res.status(409).json({
+      error:
+        existing.status === 'accepted'
+          ? 'You are already connected with this member.'
+          : 'A connection request is already pending with this member.',
+    });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO connections (requester_id, recipient_id, status)
+       VALUES (?, ?, 'pending')`
+    )
+    .run(req.user.id, recipientId);
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, 'pending', 0)`
+  ).run(
+    'New connection request',
+    `${req.user.full_name} sent a connection request to ${recipient.full_name}`
+  );
+
+  return res.status(201).json({
+    id: Number(info.lastInsertRowid),
+    status: 'pending',
+    direction: 'outgoing',
+    requester_id: req.user.id,
+    recipient_id: recipientId,
+    other_user: recipient,
+  });
+});
+
+app.patch('/api/connections/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const action = String(req.body?.action ?? '').toLowerCase();
+  if (!['accept', 'reject'].includes(action)) {
+    return res.status(400).json({ error: 'Action must be accept or reject.' });
+  }
+
+  const conn = db.prepare('SELECT * FROM connections WHERE id = ?').get(id);
+  if (!conn) {
+    return res.status(404).json({ error: 'Connection request not found.' });
+  }
+
+  // Only the recipient may accept or reject
+  if (conn.recipient_id !== req.user.id) {
+    return res.status(403).json({ error: 'Only the recipient can respond to this request.' });
+  }
+
+  if (conn.status !== 'pending') {
+    return res.status(400).json({ error: 'This request has already been answered.' });
+  }
+
+  const nextStatus = action === 'accept' ? 'accepted' : 'rejected';
+  db.prepare(
+    "UPDATE connections SET status = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(nextStatus, id);
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read)
+     VALUES (?, ?, ?, 0)`
+  ).run(
+    nextStatus === 'accepted' ? 'Connection accepted' : 'Connection declined',
+    `${req.user.full_name} ${nextStatus} a connection request.`,
+    nextStatus === 'accepted' ? 'accepted' : 'cancelled'
+  );
+
+  return res.json({ id, status: nextStatus });
+});
+
+app.delete('/api/connections/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const conn = db.prepare('SELECT * FROM connections WHERE id = ?').get(id);
+  if (!conn) {
+    return res.status(404).json({ error: 'Connection not found.' });
+  }
+
+  if (conn.requester_id !== req.user.id && conn.recipient_id !== req.user.id) {
+    return res.status(403).json({ error: 'You cannot modify this connection.' });
+  }
+
+  db.prepare('DELETE FROM connections WHERE id = ?').run(id);
+  return res.json({ message: 'Connection removed.' });
+});
+
 // Public Community Directory (hides private email, phone, and password fields)
 app.get('/api/directory', (req, res) => {
   const roleFilter = String(req.query.role ?? 'all').trim().toLowerCase();
