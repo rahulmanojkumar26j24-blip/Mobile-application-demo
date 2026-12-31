@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AdminManagement } from './AdminManagement.jsx';
 import { AvailabilityCalendar } from './AvailabilityCalendar.jsx';
 import { Button, Card, ErrorState, LoadingSkeleton, Modal, TextField } from './ui';
 
@@ -498,56 +499,14 @@ export function RoleDashboard({
             </div>
           )}
 
-          <h2 className="dash-section-title">Reported items needing review</h2>
-          <div className="request-grid" style={{ marginBottom: 28 }}>
-            {data.reportedRequests.length === 0 ? (
-              <p className="brand-sub">No reported posts right now.</p>
-            ) : (
-              data.reportedRequests.map((req) => (
-                <Card
-                  key={req.id}
-                  status={req.status}
-                  interactive
-                  onClick={() => onSelectRequest(req)}
-                >
-                  <div className="card-top">
-                    <span className={`status-badge ${req.status}`}>{req.status}</span>
-                    <span className="category-tag">{req.category}</span>
-                  </div>
-                  <h3 className="card-title">{req.title}</h3>
-                  <p className="card-summary">{req.summary}</p>
-                </Card>
-              ))
-            )}
-          </div>
-
-          <h2 className="dash-section-title">Registered members ({data.members.length})</h2>
-          <div className="members-table-wrap">
-            <table className="members-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Email</th>
-                  <th>Neighbourhood</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.members.map((member) => (
-                  <tr key={member.id}>
-                    <td><strong>{member.full_name}</strong></td>
-                    <td>
-                      <span className={`status-badge ${member.role === 'admin' ? 'completed' : 'active'}`}>
-                        {member.role}
-                      </span>
-                    </td>
-                    <td>{member.email}</td>
-                    <td>{member.neighbourhood}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AdminManagement
+            apiBase={apiBase}
+            token={token}
+            currentUserId={user.id}
+            reportedRequests={data.reportedRequests}
+            onSelectRequest={onSelectRequest}
+            onChanged={loadDashboard}
+          />
         </>
       ) : (
         <>

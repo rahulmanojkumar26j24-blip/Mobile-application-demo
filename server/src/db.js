@@ -90,6 +90,8 @@ function ensureUsersSupportsAdminRole() {
     ['experience', "TEXT NOT NULL DEFAULT ''"],
     ['skills', "TEXT NOT NULL DEFAULT ''"],
     ['availability', "TEXT NOT NULL DEFAULT ''"],
+    ['account_status', "TEXT NOT NULL DEFAULT 'active'"],
+    ['verification_status', "TEXT NOT NULL DEFAULT 'self-reported'"],
   ];
   for (const [colName, colDef] of extraColumns) {
     if (!columns.includes(colName)) {
@@ -211,6 +213,18 @@ export function initDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (request_id, reviewer_id),
       CHECK (reviewer_id != reviewee_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      admin_name TEXT NOT NULL,
+      action_type TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id INTEGER,
+      target_label TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
 

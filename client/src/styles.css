@@ -3183,3 +3183,27 @@ a.brand {
     grid-column: 1 / -1;
   }
 }
+
+/* Administrator Management Toolbar */
+.admin-filter-bar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-filter-bar .ui-input {
+  background: var(--surface);
+}
+
+@media (min-width: 640px) {
+  .admin-filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-filter-bar {
+    grid-template-columns: 1.8fr 1fr 1fr 1fr;
+  }
+}

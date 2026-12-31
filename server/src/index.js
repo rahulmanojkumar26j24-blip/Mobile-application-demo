@@ -92,6 +92,11 @@ function requireAuth(req, res, next) {
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
 
+  if (session.account_status === 'suspended') {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.id);
+    return res.status(403).json({ error: 'This account is suspended. Please contact support.' });
+  }
+
   req.sessionToken = token;
   req.user = getSafeUser(session);
   return next();
@@ -255,6 +260,12 @@ app.post('/api/auth/login', (req, res) => {
 
   if (!user || !verifyPassword(rawPassword, user.password_salt, user.password_hash)) {
     return res.status(401).json({ error: 'Incorrect email or password.' });
+  }
+
+  if (user.account_status === 'suspended') {
+    return res.status(403).json({
+      error: 'This account has been suspended. Please contact LeafCare support.',
+    });
   }
 
   const session = createSession(user.id, Boolean(rememberMe));
@@ -990,6 +1001,218 @@ app.get('/api/dashboard/admin', requireAuth, requireRole('admin'), (req, res) =>
     members: users,
     reportedRequests: requests.filter((r) => r.status === 'reported'),
   });
+});
+
+// ==========================================================================
+// Administrator Management API (users, suspend/restore, verification, reports, audit log)
+// ==========================================================================
+function logAdminAction({ admin, actionType, targetType, targetId, targetLabel, note = '' }) {
+  db.prepare(
+    `INSERT INTO admin_actions (admin_id, admin_name, action_type, target_type, target_id, target_label, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    admin.id,
+    admin.full_name,
+    actionType,
+    targetType,
+    targetId ?? null,
+    targetLabel,
+    String(note ?? '').trim()
+  );
+}
+
+app.get('/api/admin/users', requireAuth, requireRole('admin'), (req, res) => {
+  const q = String(req.query.q ?? '').trim().toLowerCase();
+  const role = String(req.query.role ?? 'all').trim().toLowerCase();
+  const status = String(req.query.status ?? 'all').trim().toLowerCase();
+  const verification = String(req.query.verification ?? 'all').trim().toLowerCase();
+
+  const clauses = [];
+  const params = [];
+
+  if (['parent', 'caregiver', 'admin'].includes(role)) {
+    clauses.push('role = ?');
+    params.push(role);
+  }
+  if (['active', 'suspended'].includes(status)) {
+    clauses.push('account_status = ?');
+    params.push(status);
+  }
+  if (['self-reported', 'pending', 'verified'].includes(verification)) {
+    clauses.push('verification_status = ?');
+    params.push(verification);
+  }
+  if (q) {
+    clauses.push(
+      '(LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(neighbourhood) LIKE ? OR LOWER(phone) LIKE ?)'
+    );
+    const like = `%${q}%`;
+    params.push(like, like, like, like);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const users = db
+    .prepare(
+      `SELECT id, full_name, email, phone, neighbourhood, role, photo_data,
+              bio, experience, skills, availability, account_status, verification_status, created_at
+       FROM users ${whereSql}
+       ORDER BY id DESC`
+    )
+    .all(...params);
+
+  return res.json({ users });
+});
+
+app.patch('/api/admin/users/:id/status', requireAuth, requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const nextStatus = String(req.body?.status ?? '').toLowerCase();
+  const note = String(req.body?.note ?? '').trim();
+
+  if (!['active', 'suspended'].includes(nextStatus)) {
+    return res.status(400).json({ error: 'Status must be active or suspended.' });
+  }
+  if (id === req.user.id) {
+    return res.status(400).json({ error: 'You cannot suspend your own administrator account.' });
+  }
+
+  const target = db.prepare('SELECT id, full_name, email, role FROM users WHERE id = ?').get(id);
+  if (!target) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+
+  db.prepare('UPDATE users SET account_status = ? WHERE id = ?').run(nextStatus, id);
+  if (nextStatus === 'suspended') {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  }
+
+  logAdminAction({
+    admin: req.user,
+    actionType: nextStatus === 'suspended' ? 'suspend_account' : 'restore_account',
+    targetType: 'user',
+    targetId: target.id,
+    targetLabel: `${target.full_name} (${target.email})`,
+    note: note || (nextStatus === 'suspended' ? 'Account suspended by admin' : 'Account restored by admin'),
+  });
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read, category)
+     VALUES (?, ?, ?, 0, 'status')`
+  ).run(
+    nextStatus === 'suspended' ? 'Account suspended' : 'Account restored',
+    `${target.full_name} · ${nextStatus}`,
+    nextStatus === 'suspended' ? 'cancelled' : 'accepted'
+  );
+
+  const updated = db
+    .prepare(
+      `SELECT id, full_name, email, phone, neighbourhood, role, photo_data,
+              bio, experience, skills, availability, account_status, verification_status, created_at
+       FROM users WHERE id = ?`
+    )
+    .get(id);
+  return res.json({ user: updated });
+});
+
+app.patch('/api/admin/users/:id/verification', requireAuth, requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const nextVerify = String(req.body?.verification_status ?? '').toLowerCase();
+  const note = String(req.body?.note ?? '').trim();
+
+  if (!['self-reported', 'pending', 'verified'].includes(nextVerify)) {
+    return res.status(400).json({ error: 'Invalid verification status.' });
+  }
+
+  const target = db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(id);
+  if (!target) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+
+  db.prepare('UPDATE users SET verification_status = ? WHERE id = ?').run(nextVerify, id);
+
+  logAdminAction({
+    admin: req.user,
+    actionType: 'update_verification',
+    targetType: 'user',
+    targetId: target.id,
+    targetLabel: `${target.full_name} (${target.email})`,
+    note: note || `Verification set to ${nextVerify}`,
+  });
+
+  const updated = db
+    .prepare(
+      `SELECT id, full_name, email, phone, neighbourhood, role, photo_data,
+              bio, experience, skills, availability, account_status, verification_status, created_at
+       FROM users WHERE id = ?`
+    )
+    .get(id);
+  return res.json({ user: updated });
+});
+
+app.patch('/api/admin/reports/:id/resolve', requireAuth, requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const decision = String(req.body?.decision ?? '').toLowerCase(); // 'dismiss' | 'remove'
+  const note = String(req.body?.note ?? '').trim();
+
+  if (!['dismiss', 'remove'].includes(decision)) {
+    return res.status(400).json({ error: 'Decision must be dismiss or remove.' });
+  }
+
+  const listing = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+  if (!listing) {
+    return res.status(404).json({ error: 'Listing not found.' });
+  }
+
+  if (decision === 'remove') {
+    db.prepare('DELETE FROM requests WHERE id = ?').run(id);
+    logAdminAction({
+      admin: req.user,
+      actionType: 'remove_listing',
+      targetType: 'request',
+      targetId: id,
+      targetLabel: listing.title,
+      note: note || 'Unsafe or reported listing removed by admin',
+    });
+    return res.json({ message: 'Unsafe listing removed.', removedId: id });
+  }
+
+  db.prepare("UPDATE requests SET status = 'pending', updated_at = datetime('now') WHERE id = ?").run(id);
+  logAdminAction({
+    admin: req.user,
+    actionType: 'dismiss_report',
+    targetType: 'request',
+    targetId: id,
+    targetLabel: listing.title,
+    note: note || 'Report reviewed and dismissed; listing restored to pending',
+  });
+  return res.json({ message: 'Report dismissed and listing restored.', id });
+});
+
+app.delete('/api/admin/requests/:id', requireAuth, requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const note = String(req.body?.note ?? '').trim();
+  const listing = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+  if (!listing) {
+    return res.status(404).json({ error: 'Listing not found.' });
+  }
+
+  db.prepare('DELETE FROM requests WHERE id = ?').run(id);
+  logAdminAction({
+    admin: req.user,
+    actionType: 'remove_listing',
+    targetType: 'request',
+    targetId: id,
+    targetLabel: listing.title,
+    note: note || 'Listing removed during admin moderation',
+  });
+
+  return res.json({ message: 'Listing removed.', removedId: id });
+});
+
+app.get('/api/admin/audit-log', requireAuth, requireRole('admin'), (_req, res) => {
+  const actions = db
+    .prepare('SELECT * FROM admin_actions ORDER BY id DESC LIMIT 40')
+    .all();
+  return res.json({ actions });
 });
 
 // ==========================================================================
