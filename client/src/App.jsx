@@ -3,6 +3,7 @@ import { AuthModal } from './components/AuthModal.jsx';
 import { CommunityDirectory } from './components/CommunityDirectory.jsx';
 import { ExploreCaregivers } from './components/ExploreCaregivers.jsx';
 import { ExploreOpportunities } from './components/ExploreOpportunities.jsx';
+import { MessagesPage } from './components/MessagesPage.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
 import { RequestDetailsPage } from './components/RequestDetailsPage.jsx';
@@ -224,6 +225,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
   const [oppRefreshKey, setOppRefreshKey] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -286,6 +288,28 @@ export default function App() {
         setCurrentUser(null);
       });
   }, [sessionToken]);
+
+  useEffect(() => {
+    if (!sessionToken || !currentUser) {
+      setUnreadMessages(0);
+      return undefined;
+    }
+    const fetchUnread = () => {
+      fetch(`${API_BASE}/messages/conversations`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data.totalUnread === 'number') {
+            setUnreadMessages(data.totalUnread);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const timer = window.setInterval(fetchUnread, 8000);
+    return () => window.clearInterval(timer);
+  }, [sessionToken, currentUser?.id]);
 
   function handleAuthenticated({ token, user, rememberMe }) {
     localStorage.removeItem('leafcare_token');
@@ -479,6 +503,16 @@ export default function App() {
                 >
                   {view === 'dashboard' ? 'Home' : 'Dashboard'}
                 </Button>
+                <Button
+                  variant={view === 'messages' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => {
+                    if (view !== 'messages') setPreviousView(view);
+                    setView(view === 'messages' ? 'dashboard' : 'messages');
+                  }}
+                >
+                  Messages{unreadMessages > 0 ? ` (${unreadMessages})` : ''}
+                </Button>
                 <button
                   type="button"
                   className="user-pill"
@@ -580,7 +614,16 @@ export default function App() {
         )}
       </header>
 
-      {view === 'request-details' && activeRequestId ? (
+      {view === 'messages' && currentUser && sessionToken ? (
+        <MessagesPage
+          apiBase={API_BASE}
+          currentUser={currentUser}
+          token={sessionToken}
+          onBack={() => setView(previousView || 'dashboard')}
+          onUnreadChange={setUnreadMessages}
+          onNotify={showToast}
+        />
+      ) : view === 'request-details' && activeRequestId ? (
         <RequestDetailsPage
           requestId={activeRequestId}
           apiBase={API_BASE}

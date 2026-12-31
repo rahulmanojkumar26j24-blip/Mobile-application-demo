@@ -936,6 +936,163 @@ app.delete('/api/connections/:id', requireAuth, (req, res) => {
   return res.json({ message: 'Connection removed.' });
 });
 
+// ==========================================================================
+// Private Messaging API (connected members or accepted exchange partners only)
+// ==========================================================================
+function getEligibleChatPartnerIds(userId) {
+  const partnerIds = new Set();
+
+  // 1. Accepted member connections
+  const conns = db
+    .prepare(
+      `SELECT requester_id, recipient_id FROM connections
+       WHERE (requester_id = ? OR recipient_id = ?) AND status = 'accepted'`
+    )
+    .all(userId, userId);
+  for (const row of conns) {
+    partnerIds.add(row.requester_id === userId ? row.recipient_id : row.requester_id);
+  }
+
+  // 2. Shared accepted childcare exchanges (via caregiver_offers on owner's requests)
+  const me = db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(userId);
+  if (me) {
+    // Requests I own with accepted offers -> find caregiver user by full_name
+    const myReqOffers = db
+      .prepare(
+        `SELECT DISTINCT u.id AS other_id
+         FROM caregiver_offers o
+         JOIN requests r ON r.id = o.request_id
+         JOIN users u ON LOWER(u.full_name) = LOWER(o.caregiver_name)
+         WHERE r.owner_id = ? AND o.status = 'accepted' AND u.id != ?`
+      )
+      .all(userId, userId);
+    for (const row of myReqOffers) partnerIds.add(row.other_id);
+
+    // Accepted offers I sent as caregiver -> find request owner
+    const mySentOffers = db
+      .prepare(
+        `SELECT DISTINCT r.owner_id AS other_id
+         FROM caregiver_offers o
+         JOIN requests r ON r.id = o.request_id
+         WHERE LOWER(o.caregiver_name) = LOWER(?) AND o.status = 'accepted'
+           AND r.owner_id IS NOT NULL AND r.owner_id != ?`
+      )
+      .all(me.full_name, userId);
+    for (const row of mySentOffers) partnerIds.add(row.other_id);
+  }
+
+  return Array.from(partnerIds);
+}
+
+function canMessageUser(userAId, userBId) {
+  if (!userAId || !userBId || userAId === userBId) return false;
+  return getEligibleChatPartnerIds(userAId).includes(userBId);
+}
+
+app.get('/api/messages/conversations', requireAuth, (req, res) => {
+  const partnerIds = getEligibleChatPartnerIds(req.user.id);
+  const conversations = [];
+  let totalUnread = 0;
+
+  for (const partnerId of partnerIds) {
+    const partner = db
+      .prepare('SELECT id, full_name, role, neighbourhood, photo_data FROM users WHERE id = ?')
+      .get(partnerId);
+    if (!partner) continue;
+
+    const lastMessage = db
+      .prepare(
+        `SELECT id, sender_id, recipient_id, body, is_read, created_at
+         FROM messages
+         WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(req.user.id, partnerId, partnerId, req.user.id);
+
+    const unreadCount = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM messages
+         WHERE sender_id = ? AND recipient_id = ? AND is_read = 0`
+      )
+      .get(partnerId, req.user.id).count;
+
+    totalUnread += unreadCount;
+    conversations.push({
+      partner,
+      lastMessage: lastMessage || null,
+      unreadCount,
+    });
+  }
+
+  conversations.sort((a, b) => {
+    const tA = a.lastMessage ? new Date(a.lastMessage.created_at).getTime() : 0;
+    const tB = b.lastMessage ? new Date(b.lastMessage.created_at).getTime() : 0;
+    return tB - tA;
+  });
+
+  return res.json({ conversations, totalUnread });
+});
+
+app.get('/api/messages/:otherUserId', requireAuth, (req, res) => {
+  const otherId = Number(req.params.otherUserId);
+  if (!canMessageUser(req.user.id, otherId)) {
+    return res.status(403).json({
+      error: 'Messaging is only available to connected members or accepted childcare exchange partners.',
+    });
+  }
+
+  // Mark incoming messages as read
+  db.prepare(
+    'UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ? AND is_read = 0'
+  ).run(otherId, req.user.id);
+
+  const messages = db
+    .prepare(
+      `SELECT id, sender_id, recipient_id, body, is_read, created_at
+       FROM messages
+       WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+       ORDER BY id ASC`
+    )
+    .all(req.user.id, otherId, otherId, req.user.id);
+
+  const partner = db
+    .prepare('SELECT id, full_name, role, neighbourhood, photo_data FROM users WHERE id = ?')
+    .get(otherId);
+
+  return res.json({ partner, messages });
+});
+
+app.post('/api/messages/:otherUserId', requireAuth, (req, res) => {
+  const otherId = Number(req.params.otherUserId);
+  if (!canMessageUser(req.user.id, otherId)) {
+    return res.status(403).json({
+      error: 'Messaging is only available to connected members or accepted childcare exchange partners.',
+    });
+  }
+
+  const body = String(req.body?.body ?? '').trim();
+  if (!body) {
+    return res.status(400).json({ error: 'Please enter a message before sending.' });
+  }
+  if (body.length > 2000) {
+    return res.status(400).json({ error: 'Message is too long (max 2000 characters).' });
+  }
+
+  const nowIso = new Date().toISOString();
+  const info = db
+    .prepare(
+      `INSERT INTO messages (sender_id, recipient_id, body, is_read, created_at)
+       VALUES (?, ?, ?, 0, ?)`
+    )
+    .run(req.user.id, otherId, body, nowIso);
+
+  const created = db
+    .prepare('SELECT id, sender_id, recipient_id, body, is_read, created_at FROM messages WHERE id = ?')
+    .get(Number(info.lastInsertRowid));
+
+  return res.status(201).json(created);
+});
+
 // Public Community Directory (hides private email, phone, and password fields)
 app.get('/api/directory', (req, res) => {
   const roleFilter = String(req.query.role ?? 'all').trim().toLowerCase();
