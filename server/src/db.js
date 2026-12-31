@@ -281,6 +281,30 @@ export function initDatabase() {
     }
   }
 
+  const reqColumns = db.prepare('PRAGMA table_info(requests)').all().map((c) => c.name);
+  const extraReqColumns = [
+    ['owner_id', 'INTEGER'],
+    ['request_date', "TEXT NOT NULL DEFAULT ''"],
+    ['start_time', "TEXT NOT NULL DEFAULT ''"],
+    ['end_time', "TEXT NOT NULL DEFAULT ''"],
+    ['num_children', 'INTEGER NOT NULL DEFAULT 1'],
+    ['age_range', "TEXT NOT NULL DEFAULT ''"],
+    ['special_notes', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, colDef] of extraReqColumns) {
+    if (!reqColumns.includes(colName)) {
+      db.exec(`ALTER TABLE requests ADD COLUMN ${colName} ${colDef};`);
+    }
+  }
+
+  // Link seeded requests to demo parent if owner_id is unset
+  const demoParent = db
+    .prepare("SELECT id FROM users WHERE LOWER(email) = 'parent@leafcare.dev'")
+    .get();
+  if (demoParent) {
+    db.prepare('UPDATE requests SET owner_id = ? WHERE owner_id IS NULL').run(demoParent.id);
+  }
+
   const notifCount = db.prepare('SELECT COUNT(*) AS count FROM notifications').get();
   if (notifCount.count === 0) {
     const insertNotif = db.prepare(`

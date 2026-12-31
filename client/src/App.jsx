@@ -3,6 +3,7 @@ import { AuthModal } from './components/AuthModal.jsx';
 import { CommunityDirectory } from './components/CommunityDirectory.jsx';
 import { ProfileModal } from './components/ProfileModal.jsx';
 import { RegisterModal } from './components/RegisterModal.jsx';
+import { RequestFormModal } from './components/RequestFormModal.jsx';
 import { RoleDashboard } from './components/RoleDashboard.jsx';
 import {
   Button,
@@ -197,6 +198,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingRequest, setEditingRequest] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -385,8 +388,17 @@ export default function App() {
   async function handleDelete(id) {
     try {
       setUpdatingStatus(true);
-      const res = await fetch(`${API_BASE}/requests/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Unable to remove request.');
+      const headers = {};
+      if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+      const res = await fetch(`${API_BASE}/requests/${id}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Unable to remove request.');
+      }
+      setConfirmDelete(false);
       setSelectedRequest(null);
       showToast('Request removed.');
       loadAll(activeFilter);
@@ -849,111 +861,93 @@ export default function App() {
         </div>
       </footer>
 
-      {/* New Request Modal / Bottom Sheet */}
-      <Modal
+      {/* Create / Edit Childcare Request Modal with Confirmation Step */}
+      <RequestFormModal
         open={createOpen}
-        title="Post a new request"
-        subtitle="Share what kind of everyday support would help your family."
-        onClose={() => setCreateOpen(false)}
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              type="button"
-              onClick={() => setCreateOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="new-request-form"
-              isLoading={submitting}
-            >
-              Save request
-            </Button>
-          </>
-        }
-      >
-        <form id="new-request-form" className="ui-form-grid" onSubmit={handleSubmit} noValidate>
-          <TextField
-            id="req-title"
-            label="Request title"
-            placeholder="e.g. Afternoon story time"
-            value={form.title}
-            error={fieldErrors.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-          />
-          <TextField
-            id="req-family"
-            label="Family name"
-            placeholder="e.g. The Rao Family"
-            value={form.family_name}
-            error={fieldErrors.family_name}
-            onChange={(e) => setForm({ ...form, family_name: e.target.value })}
-          />
-          <SelectField
-            id="req-category"
-            label="Category"
-            options={CATEGORY_OPTIONS}
-            value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value })}
-          />
-          <TextField
-            id="req-schedule"
-            label="Schedule"
-            placeholder="e.g. Thu, 4:00 PM – 6:00 PM"
-            value={form.schedule}
-            error={fieldErrors.schedule}
-            onChange={(e) => setForm({ ...form, schedule: e.target.value })}
-          />
-          <TextField
-            id="req-location"
-            label="Neighborhood"
-            full
-            placeholder="e.g. Maple Street"
-            hint="Avoid posting your exact house number publicly."
-            value={form.location}
-            error={fieldErrors.location}
-            onChange={(e) => setForm({ ...form, location: e.target.value })}
-          />
-          <TextAreaField
-            id="req-summary"
-            label="Helpful details"
-            placeholder="Share a friendly note about what is needed..."
-            value={form.summary}
-            error={fieldErrors.summary}
-            onChange={(e) => setForm({ ...form, summary: e.target.value })}
-          />
-        </form>
-      </Modal>
+        editingRequest={editingRequest}
+        currentUser={currentUser}
+        token={sessionToken}
+        apiBase={API_BASE}
+        onClose={() => {
+          setCreateOpen(false);
+          setEditingRequest(null);
+        }}
+        onSaved={(_saved, isEdit) => {
+          showToast(isEdit ? 'Childcare request updated.' : 'Childcare request posted!');
+          loadAll(activeFilter);
+        }}
+      />
 
       {/* Request Details Modal / Bottom Sheet */}
       <Modal
         open={Boolean(selectedRequest)}
         title={selectedRequest?.title || 'Request details'}
         subtitle={selectedRequest ? `${selectedRequest.category} · ${selectedRequest.family_name}` : ''}
-        onClose={() => setSelectedRequest(null)}
+        onClose={() => {
+          setSelectedRequest(null);
+          setConfirmDelete(false);
+        }}
         footer={
-          selectedRequest && (
-            <>
-              <Button
-                variant="danger"
-                size="sm"
-                isLoading={updatingStatus}
-                onClick={() => handleDelete(selectedRequest.id)}
-              >
-                Delete
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setSelectedRequest(null)}
-              >
-                Close
-              </Button>
-            </>
-          )
+          selectedRequest && (() => {
+            const canModify =
+              currentUser &&
+              (currentUser.id === selectedRequest.owner_id || currentUser.role === 'admin');
+            return (
+              <>
+                {canModify && !confirmDelete && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setEditingRequest(selectedRequest);
+                        setSelectedRequest(null);
+                        setCreateOpen(true);
+                      }}
+                    >
+                      Edit post
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      Delete
+                    </Button>
+                  </>
+                )}
+                {canModify && confirmDelete && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Keep post
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      isLoading={updatingStatus}
+                      onClick={() => handleDelete(selectedRequest.id)}
+                    >
+                      Confirm delete
+                    </Button>
+                  </>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedRequest(null);
+                    setConfirmDelete(false);
+                  }}
+                >
+                  Close
+                </Button>
+              </>
+            );
+          })()
         }
       >
         {selectedRequest && (
@@ -974,10 +968,28 @@ export default function App() {
                 <strong>{selectedRequest.schedule}</strong>
               </div>
               <div className="detail-item">
-                <span>Area</span>
+                <span>Neighbourhood</span>
                 <strong>{selectedRequest.location}</strong>
               </div>
+              {selectedRequest.num_children > 0 && (
+                <div className="detail-item">
+                  <span>Children</span>
+                  <strong>{selectedRequest.num_children}</strong>
+                </div>
+              )}
+              {selectedRequest.age_range && (
+                <div className="detail-item">
+                  <span>Age range</span>
+                  <strong>{selectedRequest.age_range}</strong>
+                </div>
+              )}
             </div>
+            {selectedRequest.special_notes && (
+              <div className="confirm-notes" style={{ marginBottom: 14 }}>
+                <span>Special notes</span>
+                <p>{selectedRequest.special_notes}</p>
+              </div>
+            )}
             <SelectField
               id="detail-status"
               label="Update status"

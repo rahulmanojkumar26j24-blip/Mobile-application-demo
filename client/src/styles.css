@@ -2259,3 +2259,42 @@ a.brand {
   border: 1px solid var(--cream-border);
   color: var(--charcoal);
 }
+
+/* Childcare Request Confirmation Step */
+.confirm-summary {
+  display: grid;
+  gap: 14px;
+}
+
+.confirm-header h3 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin: 8px 0 4px;
+}
+
+.confirm-header p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.confirm-notes {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.confirm-notes span {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.confirm-notes p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--charcoal);
+}

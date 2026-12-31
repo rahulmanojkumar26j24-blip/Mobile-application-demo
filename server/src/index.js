@@ -853,39 +853,178 @@ app.get('/api/requests/:id', (req, res) => {
   return res.json(row);
 });
 
-// Create a new request
-app.post('/api/requests', (req, res) => {
-  const { title, family_name, category, schedule, location, summary } = req.body ?? {};
+// Helper to read optional auth user without requiring login
+function getOptionalUser(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const session = db
+    .prepare(
+      `SELECT s.expires_at, u.*
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = ?`
+    )
+    .get(token);
+  if (!session || new Date(session.expires_at).getTime() < Date.now()) return null;
+  return getSafeUser(session);
+}
 
-  if (!title || !family_name || !category || !schedule || !location || !summary) {
+// Create a new childcare request
+app.post('/api/requests', (req, res) => {
+  const optionalUser = getOptionalUser(req);
+  const {
+    title,
+    family_name,
+    category,
+    schedule,
+    request_date,
+    start_time,
+    end_time,
+    num_children,
+    age_range,
+    location,
+    summary,
+    special_notes,
+  } = req.body ?? {};
+
+  const cleanTitle = String(title ?? '').trim();
+  const cleanSummary = String(summary ?? '').trim();
+  const cleanCategory = String(category ?? 'Childcare').trim();
+  const cleanLocation = String(location ?? optionalUser?.neighbourhood ?? '').trim();
+  const cleanFamily = String(family_name ?? optionalUser?.full_name ?? 'Community Family').trim();
+  const cleanDate = String(request_date ?? '').trim();
+  const cleanStart = String(start_time ?? '').trim();
+  const cleanEnd = String(end_time ?? '').trim();
+  const cleanChildren = Number(num_children) || 1;
+  const cleanAgeRange = String(age_range ?? '').trim();
+  const cleanNotes = String(special_notes ?? '').trim();
+  const cleanSchedule =
+    String(schedule ?? '').trim() ||
+    [cleanDate, cleanStart && cleanEnd ? `${cleanStart} – ${cleanEnd}` : cleanStart]
+      .filter(Boolean)
+      .join(' · ') ||
+    'Flexible timing';
+
+  if (!cleanTitle || !cleanSummary || !cleanLocation || !cleanCategory) {
     return res.status(400).json({
-      error: 'All fields (title, family_name, category, schedule, location, summary) are required.',
+      error: 'Please fill in title, description, neighbourhood, and type of help needed.',
+    });
+  }
+
+  if (cleanStart && cleanEnd && cleanEnd <= cleanStart) {
+    return res.status(400).json({
+      error: 'End time must be after start time.',
     });
   }
 
   const info = db
     .prepare(
-      `INSERT INTO requests (title, family_name, category, schedule, location, summary, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`
+      `INSERT INTO requests (
+        owner_id, title, family_name, category, schedule,
+        request_date, start_time, end_time, num_children, age_range,
+        location, summary, special_notes, status
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
     )
     .run(
-      String(title).trim(),
-      String(family_name).trim(),
-      String(category).trim(),
-      String(schedule).trim(),
-      String(location).trim(),
-      String(summary).trim()
+      optionalUser ? optionalUser.id : null,
+      cleanTitle,
+      cleanFamily,
+      cleanCategory,
+      cleanSchedule,
+      cleanDate,
+      cleanStart,
+      cleanEnd,
+      cleanChildren,
+      cleanAgeRange,
+      cleanLocation,
+      cleanSummary,
+      cleanNotes
     );
 
   db.prepare(
     `INSERT INTO notifications (title, message, status, is_read)
      VALUES (?, ?, 'pending', 0)`
-  ).run('New request posted', `${String(title).trim()} · ${String(family_name).trim()}`);
+  ).run('New request posted', `${cleanTitle} · ${cleanFamily}`);
 
   const created = db
     .prepare('SELECT * FROM requests WHERE id = ?')
     .get(Number(info.lastInsertRowid));
   return res.status(201).json(created);
+});
+
+// Edit an existing request (owner or admin only)
+app.put('/api/requests/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Request not found.' });
+  }
+
+  if (existing.owner_id !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only edit your own childcare requests.' });
+  }
+
+  const {
+    title,
+    category,
+    request_date,
+    start_time,
+    end_time,
+    num_children,
+    age_range,
+    location,
+    summary,
+    special_notes,
+  } = req.body ?? {};
+
+  const cleanTitle = String(title ?? existing.title).trim();
+  const cleanSummary = String(summary ?? existing.summary).trim();
+  const cleanCategory = String(category ?? existing.category).trim();
+  const cleanLocation = String(location ?? existing.location).trim();
+  const cleanDate = String(request_date ?? existing.request_date ?? '').trim();
+  const cleanStart = String(start_time ?? existing.start_time ?? '').trim();
+  const cleanEnd = String(end_time ?? existing.end_time ?? '').trim();
+  const cleanChildren = Number(num_children ?? existing.num_children) || 1;
+  const cleanAgeRange = String(age_range ?? existing.age_range ?? '').trim();
+  const cleanNotes = String(special_notes ?? existing.special_notes ?? '').trim();
+
+  if (!cleanTitle || !cleanSummary || !cleanLocation) {
+    return res.status(400).json({ error: 'Title, description, and neighbourhood are required.' });
+  }
+
+  if (cleanStart && cleanEnd && cleanEnd <= cleanStart) {
+    return res.status(400).json({ error: 'End time must be after start time.' });
+  }
+
+  const cleanSchedule =
+    [cleanDate, cleanStart && cleanEnd ? `${cleanStart} – ${cleanEnd}` : cleanStart]
+      .filter(Boolean)
+      .join(' · ') || existing.schedule;
+
+  db.prepare(
+    `UPDATE requests
+     SET title = ?, category = ?, schedule = ?, request_date = ?,
+         start_time = ?, end_time = ?, num_children = ?, age_range = ?,
+         location = ?, summary = ?, special_notes = ?
+     WHERE id = ?`
+  ).run(
+    cleanTitle,
+    cleanCategory,
+    cleanSchedule,
+    cleanDate,
+    cleanStart,
+    cleanEnd,
+    cleanChildren,
+    cleanAgeRange,
+    cleanLocation,
+    cleanSummary,
+    cleanNotes,
+    id
+  );
+
+  const updated = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+  return res.json(updated);
 });
 
 // Update request status
@@ -909,13 +1048,20 @@ app.patch('/api/requests/:id/status', (req, res) => {
   return res.json(updated);
 });
 
-// Delete request
+// Delete request (owner or admin when signed in)
 app.delete('/api/requests/:id', (req, res) => {
   const id = Number(req.params.id);
-  const result = db.prepare('DELETE FROM requests WHERE id = ?').run(id);
-  if (result.changes === 0) {
+  const existing = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+  if (!existing) {
     return res.status(404).json({ error: 'Request not found' });
   }
+
+  const optionalUser = getOptionalUser(req);
+  if (optionalUser && existing.owner_id && existing.owner_id !== optionalUser.id && optionalUser.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only delete your own childcare requests.' });
+  }
+
+  db.prepare('DELETE FROM requests WHERE id = ?').run(id);
   return res.status(204).send();
 });
 
