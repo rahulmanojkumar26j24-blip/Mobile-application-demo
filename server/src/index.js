@@ -1,8 +1,15 @@
+import crypto from 'node:crypto';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 
-import { db, initDatabase, resolvedDbPath, VALID_STATUSES } from './db.js';
+import {
+  db,
+  initDatabase,
+  resolvedDbPath,
+  VALID_ROLES,
+  VALID_STATUSES,
+} from './db.js';
 
 initDatabase();
 
@@ -16,16 +23,41 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '4mb' }));
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[+]?[\d\s\-()]{7,20}$/;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function getSafeUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    full_name: row.full_name,
+    email: row.email,
+    phone: row.phone,
+    neighbourhood: row.neighbourhood,
+    role: row.role,
+    photo_data: row.photo_data || null,
+    created_at: row.created_at,
+  };
+}
 
 // Health check verifying both server and database connection
 app.get('/api/health', (_req, res) => {
   try {
-    const row = db.prepare('SELECT COUNT(*) AS requests FROM requests').get();
+    const reqCount = db.prepare('SELECT COUNT(*) AS count FROM requests').get().count;
+    const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
     res.json({
       status: 'ok',
       database: 'connected',
-      requestsCount: row.requests,
+      requestsCount: reqCount,
+      usersCount: userCount,
       databasePath: resolvedDbPath,
       timestamp: new Date().toISOString(),
     });
@@ -35,6 +67,125 @@ app.get('/api/health', (_req, res) => {
       database: 'disconnected',
       message: error.message,
     });
+  }
+});
+
+// Registration endpoint for parents and caregivers
+app.post('/api/auth/register', (req, res) => {
+  const {
+    full_name,
+    email,
+    phone,
+    password,
+    neighbourhood,
+    role,
+    photo_data,
+  } = req.body ?? {};
+
+  const errors = {};
+  const cleanName = String(full_name ?? '').trim();
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  const cleanPhone = String(phone ?? '').trim();
+  const rawPassword = String(password ?? '');
+  const cleanNeighbourhood = String(neighbourhood ?? '').trim();
+  const cleanRole = String(role ?? '').trim().toLowerCase();
+
+  if (cleanName.length < 2) {
+    errors.full_name = 'Please enter your full name.';
+  }
+  if (!EMAIL_REGEX.test(cleanEmail)) {
+    errors.email = 'Please enter a valid email address.';
+  }
+  if (!PHONE_REGEX.test(cleanPhone)) {
+    errors.phone = 'Please enter a valid phone number.';
+  }
+  if (rawPassword.length < 8) {
+    errors.password = 'Password must be at least 8 characters long.';
+  }
+  if (cleanNeighbourhood.length < 2) {
+    errors.neighbourhood = 'Please enter your neighbourhood.';
+  }
+  if (!VALID_ROLES.includes(cleanRole)) {
+    errors.role = 'Please choose either Parent or Caregiver.';
+  }
+
+  let cleanPhoto = null;
+  if (photo_data !== undefined && photo_data !== null && photo_data !== '') {
+    const photoStr = String(photo_data);
+    if (!photoStr.startsWith('data:image/')) {
+      errors.photo_data = 'Optional photo must be a valid image file.';
+    } else if (photoStr.length > 3 * 1024 * 1024) {
+      errors.photo_data = 'Photo is too large. Please choose an image under 2 MB.';
+    } else {
+      cleanPhoto = photoStr;
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return res.status(400).json({
+      error: 'Please correct the highlighted fields.',
+      fieldErrors: errors,
+    });
+  }
+
+  // Explicitly block duplicate emails
+  const existing = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(cleanEmail);
+  if (existing) {
+    return res.status(409).json({
+      error: 'An account with this email already exists.',
+      fieldErrors: {
+        email: 'This email is already registered. Please use a different email.',
+      },
+    });
+  }
+
+  const { salt, hash } = hashPassword(rawPassword);
+
+  try {
+    const info = db
+      .prepare(
+        `INSERT INTO users (full_name, email, phone, password_hash, password_salt, neighbourhood, role, photo_data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        cleanName,
+        cleanEmail,
+        cleanPhone,
+        hash,
+        salt,
+        cleanNeighbourhood,
+        cleanRole,
+        cleanPhoto
+      );
+
+    db.prepare(
+      `INSERT INTO notifications (title, message, status, is_read)
+       VALUES (?, ?, 'accepted', 0)`
+    ).run(
+      'New member joined LeafCare',
+      `${cleanName} (${cleanRole}) · ${cleanNeighbourhood}`
+    );
+
+    const created = db
+      .prepare('SELECT * FROM users WHERE id = ?')
+      .get(Number(info.lastInsertRowid));
+
+    return res.status(201).json({
+      message: 'Account created successfully.',
+      user: getSafeUser(created),
+    });
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE')) {
+      return res.status(409).json({
+        error: 'An account with this email already exists.',
+        fieldErrors: {
+          email: 'This email is already registered. Please use a different email.',
+        },
+      });
+    }
+    return res.status(500).json({ error: 'Unable to create account right now.' });
   }
 });
 

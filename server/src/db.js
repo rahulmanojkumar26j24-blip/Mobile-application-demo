@@ -11,6 +11,8 @@ const VALID_STATUSES = [
   'reported',
 ];
 
+const VALID_ROLES = ['parent', 'caregiver'];
+
 const dbPathFromEnv = process.env.DATABASE_PATH || './data/leafcare.db';
 const resolvedDbPath = path.resolve(process.cwd(), dbPathFromEnv);
 
@@ -21,6 +23,19 @@ export const db = new DatabaseSync(resolvedDbPath);
 export function initDatabase() {
   db.exec(`
     PRAGMA journal_mode = WAL;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      full_name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      phone TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      neighbourhood TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('parent', 'caregiver')),
+      photo_data TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
     CREATE TABLE IF NOT EXISTS requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,4 +148,4 @@ export function initDatabase() {
   }
 }
 
-export { resolvedDbPath, VALID_STATUSES };
+export { resolvedDbPath, VALID_STATUSES, VALID_ROLES };

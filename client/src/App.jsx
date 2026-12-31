@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RegisterModal } from './components/RegisterModal.jsx';
 import {
   Button,
   Card,
@@ -191,6 +192,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -378,6 +381,27 @@ export default function App() {
           </nav>
 
           <div className="nav-right">
+            {currentUser ? (
+              <div className="user-pill" title={`${currentUser.role} · ${currentUser.neighbourhood}`}>
+                <span className="user-pill__dot">
+                  {currentUser.photo_data ? (
+                    <img src={currentUser.photo_data} alt={currentUser.full_name} />
+                  ) : (
+                    currentUser.full_name[0]?.toUpperCase()
+                  )}
+                </span>
+                <span className="db-pill-label">{currentUser.full_name.split(' ')[0]}</span>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setRegisterOpen(true)}
+              >
+                Sign up
+              </Button>
+            )}
+
             <div className="db-pill" title="Backend database connection status">
               <span
                 className={`db-dot ${health.database === 'connected' ? 'connected' : ''}`}
@@ -458,10 +482,7 @@ export default function App() {
               <Button
                 variant="primary"
                 size="lg"
-                onClick={() => {
-                  setFieldErrors({});
-                  setCreateOpen(true);
-                }}
+                onClick={() => setRegisterOpen(true)}
               >
                 Get started
               </Button>
@@ -858,6 +879,17 @@ export default function App() {
           </>
         )}
       </Modal>
+
+      <RegisterModal
+        open={registerOpen}
+        apiBase={API_BASE}
+        onClose={() => setRegisterOpen(false)}
+        onRegistered={(user) => {
+          setCurrentUser(user);
+          showToast(`Welcome to LeafCare, ${user.full_name}!`);
+          loadAll(activeFilter);
+        }}
+      />
 
       <Toast
         message={toast?.message}
