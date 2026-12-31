@@ -267,6 +267,11 @@ export function ExploreCaregivers({
                     <strong className="req-parent-name">{offer.caregiver_name}</strong>
                     <div className="dir-badges" style={{ marginTop: 4 }}>
                       <span className="status-badge active">Offer of help</span>
+                      {offer.review_count > 0 && (
+                        <span className="rating-pill" title={`${offer.review_count} reviews`}>
+                          ★ {Number(offer.average_rating).toFixed(1)} ({offer.review_count})
+                        </span>
+                      )}
                       <span className="dir-verify-pill">Not background-checked</span>
                     </div>
                   </div>

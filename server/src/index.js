@@ -593,7 +593,9 @@ app.get('/api/caregiver-offers', (req, res) => {
   const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const offers = db
     .prepare(
-      `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo
+      `SELECT o.*, u.full_name AS caregiver_name, u.photo_data AS caregiver_photo,
+              ROUND((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.reviewee_id = o.user_id), 1) AS average_rating,
+              (SELECT COUNT(*) FROM reviews rv WHERE rv.reviewee_id = o.user_id) AS review_count
        FROM caregiver_help_offers o
        JOIN users u ON u.id = o.user_id
        ${whereSql}
@@ -1275,7 +1277,9 @@ app.get('/api/directory', (req, res) => {
 
   const members = db
     .prepare(
-      `SELECT id, full_name, neighbourhood, role, photo_data, bio, experience, skills, availability, created_at
+      `SELECT id, full_name, neighbourhood, role, photo_data, bio, experience, skills, availability, created_at,
+              ROUND((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.reviewee_id = users.id), 1) AS average_rating,
+              (SELECT COUNT(*) FROM reviews rv WHERE rv.reviewee_id = users.id) AS review_count
        FROM users
        WHERE ${clauses.join(' AND ')}
        ORDER BY id DESC`
@@ -1739,6 +1743,98 @@ app.patch('/api/requests/:id/status', (req, res) => {
     .all(id);
 
   return res.json({ ...updated, events });
+});
+
+// Reviews & Ratings API (1–5 stars, once per completed exchange)
+app.get('/api/requests/:id/reviews', (req, res) => {
+  const requestId = Number(req.params.id);
+  const reviews = db
+    .prepare(
+      `SELECT rv.id, rv.request_id, rv.reviewer_id, rv.reviewee_id, rv.rating, rv.comment, rv.created_at,
+              u.full_name AS reviewer_name, u.role AS reviewer_role,
+              e.full_name AS reviewee_name
+       FROM reviews rv
+       JOIN users u ON u.id = rv.reviewer_id
+       JOIN users e ON e.id = rv.reviewee_id
+       WHERE rv.request_id = ?
+       ORDER BY rv.id DESC`
+    )
+    .all(requestId);
+  return res.json({ reviews });
+});
+
+app.post('/api/requests/:id/reviews', requireAuth, (req, res) => {
+  const requestId = Number(req.params.id);
+  const requestRow = db.prepare('SELECT * FROM requests WHERE id = ?').get(requestId);
+  if (!requestRow) {
+    return res.status(404).json({ error: 'Exchange not found.' });
+  }
+
+  if (requestRow.status !== 'completed') {
+    return res.status(400).json({
+      error: 'Reviews can only be submitted after the exchange is marked completed.',
+    });
+  }
+
+  const rating = Number(req.body?.rating);
+  const comment = String(req.body?.comment ?? '').trim();
+  let revieweeId = Number(req.body?.reviewee_id);
+
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: 'Please select a star rating from 1 to 5.' });
+  }
+  if (comment.length < 5) {
+    return res.status(400).json({ error: 'Please share a brief written comment (at least 5 characters).' });
+  }
+
+  // Pick a sensible counterpart automatically if not supplied
+  if (!Number.isInteger(revieweeId) || revieweeId <= 0) {
+    if (req.user.id === requestRow.owner_id) {
+      const cg = db.prepare("SELECT id FROM users WHERE role = 'caregiver' ORDER BY id ASC LIMIT 1").get();
+      revieweeId = cg?.id || 0;
+    } else if (requestRow.owner_id) {
+      revieweeId = requestRow.owner_id;
+    }
+  }
+
+  if (!revieweeId || revieweeId === req.user.id) {
+    return res.status(400).json({ error: 'Please choose another participant to review.' });
+  }
+
+  const duplicate = db
+    .prepare('SELECT id FROM reviews WHERE request_id = ? AND reviewer_id = ?')
+    .get(requestId, req.user.id);
+  if (duplicate) {
+    return res.status(409).json({
+      error: 'You have already left a review for this exchange.',
+    });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO reviews (request_id, reviewer_id, reviewee_id, rating, comment)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(requestId, req.user.id, revieweeId, rating, comment);
+
+  const created = db
+    .prepare(
+      `SELECT rv.id, rv.request_id, rv.reviewer_id, rv.reviewee_id, rv.rating, rv.comment, rv.created_at,
+              u.full_name AS reviewer_name, u.role AS reviewer_role,
+              e.full_name AS reviewee_name
+       FROM reviews rv
+       JOIN users u ON u.id = rv.reviewer_id
+       JOIN users e ON e.id = rv.reviewee_id
+       WHERE rv.id = ?`
+    )
+    .get(Number(info.lastInsertRowid));
+
+  db.prepare(
+    `INSERT INTO notifications (title, message, status, is_read, category)
+     VALUES (?, ?, 'completed', 0, 'completed')`
+  ).run('New exchange review', `${req.user.full_name} left a ${rating}-star review.`);
+
+  return res.status(201).json(created);
 });
 
 // Delete request (owner or admin when signed in)

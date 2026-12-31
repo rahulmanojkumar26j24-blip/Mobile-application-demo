@@ -58,6 +58,11 @@ export function RequestDetailsPage({
   const [parentSummary, setParentSummary] = useState(null);
   const [offers, setOffers] = useState([]);
   const [events, setEvents] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
   const [offersCount, setOffersCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -90,6 +95,13 @@ export function RequestDetailsPage({
       setOffers(data.offers || []);
       setEvents(data.events || []);
       setOffersCount(data.offers_count ?? 0);
+
+      // Load reviews for this exchange
+      const rvRes = await fetch(`${apiBase}/requests/${requestId}/reviews`);
+      if (rvRes.ok) {
+        const rvData = await rvRes.json();
+        setReviews(rvData.reviews || []);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -200,6 +212,37 @@ export function RequestDetailsPage({
       setRespondError('Could not reach the LeafCare server.');
     } finally {
       setSubmittingRespond(false);
+    }
+  }
+
+  async function handleSubmitReview(event) {
+    event.preventDefault();
+    setReviewError('');
+    try {
+      setSubmittingReview(true);
+      const res = await fetch(`${apiBase}/requests/${request.id}/reviews`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          rating: reviewRating,
+          comment: reviewComment,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setReviewError(data.error || 'Could not submit your review.');
+        return;
+      }
+      setReviews((prev) => [data, ...prev]);
+      setReviewComment('');
+      onNotify?.('Thank you! Your review has been posted.');
+    } catch {
+      setReviewError('Could not reach the LeafCare server.');
+    } finally {
+      setSubmittingReview(false);
     }
   }
 
@@ -362,6 +405,71 @@ export function RequestDetailsPage({
                 </p>
               </div>
             </aside>
+
+            {/* Reviews & Ratings (shown when completed or reviews exist) */}
+            {(request.status === 'completed' || reviews.length > 0) && (
+              <div className="side-panel" style={{ marginTop: 18 }}>
+                <h3>Reviews & ratings</h3>
+
+                {request.status === 'completed' && currentUser && !reviews.some((rv) => rv.reviewer_id === currentUser.id) && (
+                  <form className="review-form" onSubmit={handleSubmitReview}>
+                    {reviewError && <div className="reg-alert" role="alert">{reviewError}</div>}
+                    <div className="star-picker" role="radiogroup" aria-label="Star rating">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          role="radio"
+                          aria-checked={reviewRating === star}
+                          aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                          className={`star-btn ${reviewRating >= star ? 'filled' : ''}`}
+                          onClick={() => setReviewRating(star)}
+                        >
+                          ★
+                        </button>
+                      ))}
+                      <span className="category-tag">{reviewRating} / 5 stars</span>
+                    </div>
+                    <TextAreaField
+                      id="review-comment"
+                      label="Share your feedback"
+                      rows={2}
+                      required
+                      placeholder="How did the exchange go? Your feedback helps the community."
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                    />
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      type="submit"
+                      isLoading={submittingReview}
+                    >
+                      Submit review
+                    </Button>
+                  </form>
+                )}
+
+                {reviews.length === 0 ? (
+                  <p className="brand-sub">No reviews yet for this completed exchange.</p>
+                ) : (
+                  <div className="update-list" style={{ marginTop: 12 }}>
+                    {reviews.map((rv) => (
+                      <div key={rv.id} className="update-item completed">
+                        <div className="notif-title-row">
+                          <strong>{rv.reviewer_name}</strong>
+                          <span className="rating-pill">★ {rv.rating}.0</span>
+                        </div>
+                        <span style={{ display: 'block', marginTop: 4 }}>{rv.comment}</span>
+                        <span className="category-tag" style={{ display: 'block', marginTop: 4 }}>
+                          {formatTimestamp(rv.created_at)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Incoming Offers visible to Parent Owner or Admin */}
             {(isOwner || isAdmin) && (

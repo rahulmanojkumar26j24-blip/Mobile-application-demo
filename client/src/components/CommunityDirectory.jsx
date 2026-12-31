@@ -363,6 +363,11 @@ export function CommunityDirectory({
                       >
                         {member.role}
                       </span>
+                      {member.review_count > 0 && (
+                        <span className="rating-pill" title={`${member.review_count} reviews`}>
+                          ★ {Number(member.average_rating).toFixed(1)} ({member.review_count})
+                        </span>
+                      )}
                       <span className="dir-verify-pill">
                         {member.verification_status === 'self-reported'
                           ? 'Not background-checked'

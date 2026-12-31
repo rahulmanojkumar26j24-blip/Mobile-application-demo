@@ -2963,3 +2963,54 @@ a.brand {
     min-width: 560px;
   }
 }
+
+/* ==========================================================================
+   Reviews, Star Picker & Average Rating Pills
+   ========================================================================== */
+.rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+  border: 1px solid rgba(212, 147, 42, 0.28);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.review-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.star-picker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.star-btn {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 1.45rem;
+  line-height: 1;
+  color: var(--cream-border);
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+
+.star-btn:hover {
+  transform: scale(1.12);
+}
+
+.star-btn.filled {
+  color: var(--status-pending);
+}

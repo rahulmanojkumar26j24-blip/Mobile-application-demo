@@ -200,6 +200,18 @@ export function initDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       CHECK (sender_id != recipient_id)
     );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+      reviewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reviewee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      comment TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (request_id, reviewer_id),
+      CHECK (reviewer_id != reviewee_id)
+    );
   `);
 
   // Seed demo accounts for each role if missing
